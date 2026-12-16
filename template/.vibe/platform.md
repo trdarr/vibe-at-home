@@ -92,6 +92,7 @@ can't make one from it; the new repo stays empty.) Then:
   `/data`; `just dev` uses 8787 and `app/.data`). Keep all data under
   `DATA_DIR`.
 - Secrets arrive as environment variables (see "Secrets").
+- The API is described at `/api/openapi.json` (see "The API").
 - The app runs as user `app`, which owns `/data` and nothing else. The code in
   `/srv/app` is read-only to it.
 
@@ -110,6 +111,8 @@ something else or the app truly needs it.
   (no build step), so only erasable TypeScript there: no `enum`, no
   `namespace`, no parameter properties, and local imports end in `.ts`. It
   serves the API under `/api` and the built frontend for everything else.
+- **API:** every route under `/api` is declared with `createRoute` and zod
+  schemas (`@hono/zod-openapi`, see "The API").
 - **Data:** SQLite through Node's built-in `node:sqlite`, in `DATA_DIR`
   (`app/server/db.ts`). Don't add PostgreSQL, Redis or the like unless the app
   truly needs them; if it does, run them in the same container.
@@ -123,6 +126,22 @@ something else or the app truly needs it.
 - Develop on the Mac with `just dev` (the frontend at `http://localhost:5173`
   reloads as you change code; the API runs on 8787 behind it). `just check`
   type-checks and builds like a deploy does: run it before deploying.
+
+## The API
+
+Each app describes its API in an OpenAPI spec at `/api/openapi.json`,
+generated from the code, so agents (you, next time, or another app's agent)
+and scripts can find out what the app can do without reading its code.
+- Declare every API route with `createRoute` and zod schemas for its
+  parameters, body and responses, and register it with `app.openapi(...)`
+  (`app/server/index.ts` has examples). Requests are then validated against
+  the schemas, and the spec can't drift from the code. Don't hand-write the
+  spec, and don't add routes with plain `app.get`/`app.post` under `/api`.
+- Give each route a `summary`, and fields `.describe(...)` where the name
+  doesn't say it all: the spec is documentation.
+- To see a running app's API: `curl -s https://<app>.vibe.iiad.cc/api/openapi.json`.
+  Other apps can call it at the same address.
+- The frontend can share the zod schemas with the server for its types.
 
 ## Packages
 
