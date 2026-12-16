@@ -10,7 +10,11 @@ with your coding agent.
 
 - For the agent: [AGENTS.md](AGENTS.md), which points to
   [.vibe/platform.md](.vibe/platform.md).
-- `.vibe/` is the platform's: app repos get updates with `just vibe-update`.
-  Bump `.vibe/VERSION` and add a `.vibe/CHANGELOG.md` entry with every change
-  to it, or existing apps won't notice.
+- `.vibe/` is the platform's. App repos record the template commit their
+  copy came from in `.vibe/REVISION`; `just doctor` compares it with the
+  template's latest commit that changed `.vibe/`, and `just vibe-update`
+  brings in the new files and prints the messages of those commits. **Those
+  commit messages are the changelog**: when apps need to change something
+  too, say so in the message (e.g. "apps: rename X to Y in deploy/setup.sh").
+  Never commit a `.vibe/REVISION` here.
 - For people: `just` lists what you can run; `just doctor` checks your setup.

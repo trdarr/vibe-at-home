@@ -45,11 +45,16 @@ doctor:
       bad "can't see {{ vibe_template }}" "ask Thomas to add your GitHub account to it"
     else
       ok "logged in, and {{ vibe_template }} is reachable"
-      have="$(cat .vibe/VERSION 2>/dev/null || echo 0)"
-      latest="$(gh api "repos/{{ vibe_template }}/contents/.vibe/VERSION" --jq .content 2>/dev/null | base64 -d 2>/dev/null | tr -d '[:space:]')"
-      if [[ -z "$latest" ]]; then warn "couldn't read the latest platform version" "try again later"
-      elif (( have < latest )); then bad "the platform files (.vibe/) are out of date: version $have, latest $latest" "run just vibe-update, read .vibe/CHANGELOG.md, then commit"
-      else ok "platform files up to date (version $have)"; fi
+      # .vibe/REVISION: the template commit the platform files were copied
+      # from (written by vibe-update). Compared with the template's latest
+      # commit that changed .vibe/.
+      have="$(cat .vibe/REVISION 2>/dev/null)"
+      latest="$(gh api "repos/{{ vibe_template }}/commits?path=.vibe&per_page=1" --jq '.[0].sha' 2>/dev/null)"
+      if git remote get-url origin 2>/dev/null | grep -q '[:/]{{ vibe_template }}\(\.git\)\?$'; then ok "this is the template itself"
+      elif [[ -z "$latest" ]]; then warn "couldn't read the latest platform revision" "try again later"
+      elif [[ -z "$have" ]]; then bad "the platform files (.vibe/) have no revision yet" "run just vibe-update, then commit"
+      elif [[ "$have" != "$latest" ]]; then bad "the platform files (.vibe/) are out of date (${have:0:10}, latest ${latest:0:10})" "run just vibe-update, read what it says changed, then commit"
+      else ok "platform files up to date (${have:0:10})"; fi
     fi
 
     echo "Age key (decrypts secrets.enc.yaml)"
@@ -255,25 +260,39 @@ destroy: _check-name
 destroy-data: _check-name
     {{ incus }} storage volume delete {{ remote }}:local {{ app }}-data < /dev/null
 
-# Replace .vibe/ with the latest platform files from the template
+# Replace .vibe/ with the latest platform files from the template, and say what changed
 [group('vibe')]
 vibe-update:
     #!/usr/bin/env bash
     set -euo pipefail
+    if git remote get-url origin 2>/dev/null | grep -q '[:/]{{ vibe_template }}\(\.git\)\?$'; then
+      echo "This is the template itself: nothing to update." >&2; exit 1
+    fi
+    old="$(cat .vibe/REVISION 2>/dev/null || true)"
+    # The template's latest commit that changed .vibe/, and its files then.
+    latest="$(gh api "repos/{{ vibe_template }}/commits?path=.vibe&per_page=1" --jq '.[0].sha')"
     tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-    gh api "repos/{{ vibe_template }}/tarball/main" > "$tmp/template.tar.gz"
+    gh api "repos/{{ vibe_template }}/tarball/$latest" > "$tmp/template.tar.gz"
     mkdir "$tmp/t"
     tar -xzf "$tmp/template.tar.gz" -C "$tmp/t" --strip-components=1
-    [[ -f "$tmp/t/.vibe/VERSION" ]] || { echo "The template has no .vibe/VERSION; not updating." >&2; exit 1; }
-    old="$(cat .vibe/VERSION 2>/dev/null || echo 0)"
-    new="$(cat "$tmp/t/.vibe/VERSION")"
+    [[ -d "$tmp/t/.vibe" ]] || { echo "The template has no .vibe/; not updating." >&2; exit 1; }
     rm -rf .vibe
     cp -R "$tmp/t/.vibe" .vibe
-    echo "Platform files: version $old → $new"
+    echo "$latest" > .vibe/REVISION
+    if [[ "$old" == "$latest" ]]; then echo "Platform files already up to date (${latest:0:10})."; exit 0; fi
+    echo "Platform files updated: ${old:0:10} → ${latest:0:10}"
     git status --short .vibe
-    if [[ "$old" != "$new" ]]; then
-      echo "Read .vibe/CHANGELOG.md from version $old up: it says if the app needs changes too."
-    fi
+    # The commit messages are the changelog: they say if the app needs changes too.
+    echo
+    echo "What changed in the platform (newest first):"
+    gh api "repos/{{ vibe_template }}/commits?path=.vibe&sha=$latest&per_page=30" \
+      --jq '.[] | [.sha, .commit.message] | @tsv' |
+    while IFS=$'\t' read -r sha msg; do
+      [[ -n "$old" && "$sha" == "$old" ]] && break
+      printf -- '- %s %s\n' "${sha:0:10}" "$(printf '%b' "$msg" | sed '2,$s/^/    /')"
+    done
+    echo
+    echo "Make any app changes these ask for, then commit everything (with .vibe/REVISION)."
 
 [private]
 _check-name:

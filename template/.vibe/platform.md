@@ -26,9 +26,10 @@ They won't read the code: you're responsible for it being sound.
    package rules, and says how to fix what's wrong. Fix what it reports, walk
    them through anything that needs them, and run it again until it passes.
    Don't work around a failed check.
-2. If it says the platform files are out of date: `just vibe-update`, read
-   the new entries in `.vibe/CHANGELOG.md`, make any app changes they ask
-   for, and commit.
+2. If it says the platform files are out of date or have no revision yet:
+   `just vibe-update`. It replaces `.vibe/` and prints what changed in the
+   platform since the last update; make any app changes those notes ask for,
+   then commit everything (including `.vibe/REVISION`).
 3. If `app` in the `justfile` is still `change-me`, agree on a name with them
    (see "The app's name").
 
@@ -66,7 +67,7 @@ Then set `app` in the `justfile`, put their age public key in `.sops.yaml`
 
 | Path | What | Whose |
 |---|---|---|
-| `.vibe/` | the platform: these instructions, the deploy recipes, the container's base setup | the platform's: never edit, `just vibe-update` replaces it |
+| `.vibe/` | the platform: these instructions, the deploy recipes, the container's base setup, and `REVISION` (the template commit they came from) | the platform's: never edit, `just vibe-update` replaces it |
 | `AGENTS.md` | notes about this app for the next session | the app's: keep it current |
 | `justfile` | the app's name, `/data` size, and app recipes (`dev`, `check`); imports `.vibe/vibe.just` | the app's |
 | `app/` | the code. `just deploy` copies it to `/srv/app` in the container (without `node_modules`, `dist`, `.data`) | the app's |
