@@ -35,15 +35,23 @@ They won't read the code: you're responsible for it being sound.
 
 ## Starting a new app
 
-Each app is its own private GitHub repo, created from the template:
+Each app is its own private GitHub repo, filled with a copy of the template.
+Agree on the name with them first (see "The app's name"); the repo and the
+app usually share it. From the folder that should contain the app's folder:
 
 ```bash
-gh repo create <name> --private --template trdarr/vibe-template --clone
+gh repo create <name> --private --hash-algorithm sha256 --clone
 cd <name>
+gh api repos/trdarr/vibe-template/tarball/main | tar -xz --strip-components=1
+just vibe-update
 ```
 
-Then set `app` in the `justfile`, put their age public key in `.sops.yaml`
-(`just doctor` shows how), and commit.
+(Not `gh repo create --template`: the template is a SHA-256 repo, and gh
+can't make one from it; the new repo stays empty.) Then:
+- set `app` at the top of the `justfile`;
+- put their age public key in `.sops.yaml` (`just doctor` shows how);
+- replace `README.md` with a few lines about this app;
+- commit everything ("Start from vibe-template") and `git push -u origin main`.
 
 ## The platform
 
