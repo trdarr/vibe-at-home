@@ -280,6 +280,11 @@ vibe-update:
     cp -R "$tmp/t/.vibe" .vibe
     echo "$latest" > .vibe/REVISION
     if [[ "$old" == "$latest" ]]; then echo "Platform files already up to date (${latest:0:10})."; exit 0; fi
+    if [[ -z "$old" ]]; then
+      # A new repo, copied from the template: it already has everything.
+      echo "Platform files recorded at ${latest:0:10}. Commit .vibe/REVISION."
+      exit 0
+    fi
     echo "Platform files updated: ${old:0:10} → ${latest:0:10}"
     git status --short .vibe
     # The commit messages are the changelog: they say if the app needs changes too.
