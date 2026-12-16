@@ -63,9 +63,11 @@ can't make one from it; the new repo stays empty.) Then:
   no DNS, no proxy config, no certificates.
 - Only reachable at home or over the household's Tailscale. Not public.
 - Persistent data goes in **`/data`**, a separate volume that survives
-  redeploys and even deleting the container. It's snapshotted daily, and
-  snapshots are kept two weeks. Everything else in the container is rebuilt
-  by `just deploy`.
+  redeploys and even deleting the container. It's snapshotted daily (kept
+  two weeks, for undoing a mistake: `just snapshot` / ask Thomas), and backed
+  up every night to the NAS and off-site (kept up to a year; only Thomas can
+  restore those). Everything else in the container is rebuilt by
+  `just deploy`.
 - Defaults per app: 1 CPU, 1 GB RAM, 10 GB disk, 5 GB for `/data`. The whole
   project has 4 CPUs, 8 GB and 10 apps, shared with their other apps.
 - No Docker. Extra Debian packages go in `deploy/setup.sh`.
