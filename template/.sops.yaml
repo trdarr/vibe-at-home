@@ -1,0 +1,6 @@
+# sops + age: secrets.enc.yaml is encrypted for the age public key below.
+# The private half is ~/Library/Application Support/sops/age/keys.txt on your
+# Mac, with a copy in your password manager. Edit secrets with `just secrets`.
+creation_rules:
+  - path_regex: (^|/)secrets\.enc\.yaml$
+    age: AGE_PUBLIC_KEY

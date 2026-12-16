@@ -1,0 +1,4 @@
+.DS_Store
+# Decrypted secrets must never be committed.
+*.dec.yaml
+.env

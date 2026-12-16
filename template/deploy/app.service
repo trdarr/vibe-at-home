@@ -1,0 +1,20 @@
+# The app as a systemd service. deploy/setup.sh installs it on every deploy.
+[Unit]
+Description=vibe app
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=app
+Group=app
+WorkingDirectory=/srv/app
+Environment=PORT=8080 DATA_DIR=/data
+# The secrets from secrets.enc.yaml (written by `just deploy`, root-only).
+EnvironmentFile=-/etc/app.env
+# Must listen on port 8080 on all addresses (0.0.0.0 or ::), not 127.0.0.1.
+ExecStart=/usr/bin/python3 -m http.server 8080 --bind 0.0.0.0 --directory /srv/app/public
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
