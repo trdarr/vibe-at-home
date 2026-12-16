@@ -10,11 +10,13 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { db } from "./db.ts";
+import { currentUser, rememberUser, type User } from "./user.ts";
 
 const port = Number(process.env.PORT ?? 8080);
 
-const app = new OpenAPIHono();
+const app = new OpenAPIHono<{ Variables: { user: User } }>();
 
+// Required of every app, and reachable without a login (just deploy checks it).
 const health = createRoute({
   method: "get",
   path: "/api/health",
@@ -28,22 +30,68 @@ const health = createRoute({
 });
 app.openapi(health, (c) => c.json({ ok: true }, 200));
 
-// Example: a counter kept in SQLite under DATA_DIR, so it survives deploys.
+// Every other /api route needs a user (the router makes sure there is one).
+// The router lets these two through without a login: they hold no data.
+const noLogin = ["/api/health", "/api/openapi.json"];
+app.use("/api/*", async (c, next) => {
+  if (noLogin.includes(c.req.path)) return next();
+  const user = currentUser(c);
+  if (!user) return c.json({ error: "not logged in" }, 401);
+  rememberUser(user);
+  c.set("user", user);
+  return next();
+});
+
+const UserSchema = z
+  .object({
+    id: z.string().describe("Pocket ID user ID; never changes"),
+    username: z.string(),
+    email: z.string(),
+    groups: z.array(z.string()),
+  })
+  .openapi("User");
+
+const me = createRoute({
+  method: "get",
+  path: "/api/me",
+  summary: "Who is logged in",
+  responses: {
+    200: { description: "The current user", content: { "application/json": { schema: UserSchema } } },
+  },
+});
+app.openapi(me, (c) => c.json(c.get("user"), 200));
+
+// Example: a counter kept in SQLite under DATA_DIR, so it survives deploys,
+// per person.
 const recordVisit = createRoute({
   method: "post",
   path: "/api/visits",
-  summary: "Record a visit and return the total",
+  summary: "Record a visit by the current user",
   responses: {
     200: {
-      description: "The number of visits so far",
-      content: { "application/json": { schema: z.object({ count: z.number().int() }) } },
+      description: "Visits so far",
+      content: {
+        "application/json": {
+          schema: z.object({
+            you: z.number().int().describe("visits by the current user"),
+            everyone: z.number().int().describe("visits by everyone"),
+          }),
+        },
+      },
     },
   },
 });
 app.openapi(recordVisit, (c) => {
-  db.prepare("INSERT INTO visits (at) VALUES (?)").run(new Date().toISOString());
-  const { count } = db.prepare("SELECT count(*) AS count FROM visits").get() as { count: number };
-  return c.json({ count }, 200);
+  const user = c.get("user");
+  db.prepare("INSERT INTO visits (user_id, at) VALUES (?, ?)").run(user.id, new Date().toISOString());
+  const count = (sql: string, ...args: string[]) => (db.prepare(sql).get(...args) as { n: number }).n;
+  return c.json(
+    {
+      you: count("SELECT count(*) AS n FROM visits WHERE user_id = ?", user.id),
+      everyone: count("SELECT count(*) AS n FROM visits"),
+    },
+    200,
+  );
 });
 
 app.doc31("/api/openapi.json", {

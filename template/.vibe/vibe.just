@@ -93,8 +93,20 @@ doctor:
       bad "the app has no name yet" "set app := \"…\" at the top of the justfile"
     elif [[ ! "{{ app }}" =~ ^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$ ]]; then
       bad "app name '{{ app }}' isn't valid" "lowercase letters, digits and dashes, starting with a letter"
+    elif [[ " auth vibe-auth vibe-router " == *" {{ app }} "* ]]; then
+      bad "app name '{{ app }}' is taken by the platform" "pick another name (see .vibe/platform.md, \"The app's name\")"
     else
       ok "app name: {{ app }} → {{ url }}"
+    fi
+    # Isolation keeps other apps from calling this one directly, past the
+    # login. It comes from the project's default profile; nothing should turn
+    # it off.
+    if {{ incus }} info "{{ app }}" < /dev/null >/dev/null 2>&1; then
+      if {{ incus }} config show "{{ app }}" -e < /dev/null 2>/dev/null | grep -q 'security.port_isolation: "true"'; then
+        ok "container {{ app }} is isolated from other apps"
+      else
+        bad "container {{ app }} isn't isolated from other apps" "ask Thomas: the network isolation is missing (security.port_isolation)"
+      fi
     fi
     if origin="$(git remote get-url origin 2>/dev/null)"; then ok "git origin: $origin"; else
       bad "this repo has no GitHub remote (origin)" "create the repo from the template with gh (see .vibe/platform.md)"; fi

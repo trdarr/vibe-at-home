@@ -96,6 +96,8 @@ can't make one from it; the new repo stays empty.) Then:
   checks it, so it only says "Live" once the server has really started. Every
   app has it, even one with no other API.
 - If the app has an API, it's described at `/api/openapi.json` (see "The API").
+- Don't build logins: the user arrives in `X-Vibe-*` headers (see "Users and
+  logins").
 - The app runs as user `app`, which owns `/data` and nothing else. The code in
   `/srv/app` is read-only to it.
 
@@ -147,8 +149,8 @@ don't invent endpoints to fill the spec, and keep `/api/health` declared with
   spec, and don't add routes with plain `app.get`/`app.post` under `/api`.
 - Give each route a `summary`, and fields `.describe(...)` where the name
   doesn't say it all: the spec is documentation.
-- To see a running app's API: `curl -s https://<app>.vibe.iiad.cc/api/openapi.json`.
-  Other apps can call it at the same address.
+- To see a running app's API: `curl -s https://<app>.vibe.iiad.cc/api/openapi.json`
+  (no login needed for the spec; calling the API itself needs one).
 - The frontend can share the zod schemas with the server for its types.
 
 ## Packages
@@ -190,11 +192,41 @@ Nobody reviews the packages this app uses, so the rules do it. They're in
 
 ## Users and logins
 
-The platform has no login, and these apps don't need passwords: only the
-household can reach them. If the app needs to tell people apart, keep a
-`users` table and let them pick who they are (remember it in a cookie). If
-they want to hide something (a surprise!), HTTP basic auth on that part is
-enough. Real single sign-on may come later.
+The platform logs people in, not the app. Every request to
+`https://<app>.vibe.iiad.cc` goes through the vibe router, which makes sure
+the person has logged in (Pocket ID at https://id.iiad.cc, with a passkey)
+and is allowed to use the app, then passes them on in headers:
+
+| Header | What |
+|---|---|
+| `X-Vibe-User-Id` | Pocket ID's user ID. Never changes: key users and their data by this |
+| `X-Vibe-User` | username, e.g. `catriona` (can change) |
+| `X-Vibe-Email` | email address (can change) |
+| `X-Vibe-Groups` | Pocket ID groups, comma-separated |
+
+- **Write no login code**: no passwords, sign-up forms, sessions, OAuth or
+  "pick who you are". The router deletes `X-Vibe-*` headers that browsers
+  send, so the app can trust them.
+- `app/server/user.ts` reads them (`currentUser(c)`), and the template keeps a
+  `users` table up to date (`rememberUser`), keyed by `X-Vibe-User-Id`.
+  Under `just dev` there's no router: a stand-in user is used, `dev`, or
+  another name with `DEV_USER=<name> just dev`.
+- **Who gets in:** everyone in the Pocket ID group `household` can use every
+  vibe app. For a guest who should only see this app, Thomas adds them to
+  the group `vibe-<app>`. Within the app, decide what each person sees
+  yourself (e.g. per-person data by `X-Vibe-User-Id`, or checking
+  `X-Vibe-Groups`).
+- **Without a login:** anything under `/public/` (e.g. a page to share with
+  someone outside the house), `/api/health` and `/api/openapi.json`. Those
+  requests have no user. Ask before putting anything private under
+  `/public/`.
+- **The frontend:** call the API with `api()` from `src/lib/api.ts`. When the
+  login expires, the API answers 401, and `api()` reloads the page, which
+  sends the browser through the login again. Log out: link to `signOutUrl`.
+- **Scripts and other apps** calling the API need a token from Pocket ID
+  (not set up yet: ask Thomas if the app needs it).
+- **A surprise** (hiding something from someone in the household): check
+  `X-Vibe-User` in the app, e.g. only `catriona` sees the gift list.
 
 ## Secrets
 
@@ -219,7 +251,7 @@ sops and age. It's safe to commit; only their age key can open it.
 `https://<app>.vibe.iiad.cc`. Lowercase letters, digits and dashes, short.
 Agree on it with them before the first deploy: renaming later means a new
 container (and moving `/data`). Taken: `hello` (the vibe landing page),
-`vibe-router`. `just deploy` refuses to touch a container that belongs to a
+`auth` (the login page), `vibe-router`, `vibe-auth`. `just deploy` refuses to touch a container that belongs to a
 different repo.
 
 ## Rules
