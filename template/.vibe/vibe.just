@@ -187,13 +187,14 @@ deploy: _check-name
     echo "→ app setup (deploy/setup.sh: install, build, restart)"
     {{ incus }} exec "$target" -- bash /opt/vibe/deploy/setup.sh < /dev/null
 
-    echo "→ checking {{ url }}"
+    # /api/health, not /: it shows the server itself started, and every app has it.
+    echo "→ checking {{ url }}/api/health"
     for i in $(seq 1 30); do
-      code="$(curl -sS -o /dev/null -m 5 -w '%{http_code}' "{{ url }}" 2>/dev/null || true)"
-      if [[ "$code" =~ ^[1-4] ]]; then echo "Live: {{ url }} (HTTP $code)"; exit 0; fi
+      code="$(curl -sS -o /dev/null -m 5 -w '%{http_code}' "{{ url }}/api/health" 2>/dev/null || true)"
+      if [[ "$code" == 200 ]]; then echo "Live: {{ url }}"; exit 0; fi
       sleep 2
     done
-    echo "{{ url }} doesn't answer yet (last HTTP status: $code). Recent logs:" >&2
+    echo "{{ url }}/api/health doesn't answer 200 (last HTTP status: $code). Recent logs:" >&2
     {{ incus }} exec "$target" -- journalctl -u app -n 30 --no-pager < /dev/null >&2 || true
     exit 1
 

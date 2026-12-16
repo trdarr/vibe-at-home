@@ -92,7 +92,10 @@ can't make one from it; the new repo stays empty.) Then:
   `/data`; `just dev` uses 8787 and `app/.data`). Keep all data under
   `DATA_DIR`.
 - Secrets arrive as environment variables (see "Secrets").
-- The API is described at `/api/openapi.json` (see "The API").
+- Answer `GET /api/health` with HTTP 200 and `{"ok": true}`. `just deploy`
+  checks it, so it only says "Live" once the server has really started. Every
+  app has it, even one with no other API.
+- If the app has an API, it's described at `/api/openapi.json` (see "The API").
 - The app runs as user `app`, which owns `/data` and nothing else. The code in
   `/srv/app` is read-only to it.
 
@@ -129,9 +132,14 @@ something else or the app truly needs it.
 
 ## The API
 
-Each app describes its API in an OpenAPI spec at `/api/openapi.json`,
+An app with an API describes it in an OpenAPI spec at `/api/openapi.json`,
 generated from the code, so agents (you, next time, or another app's agent)
 and scripts can find out what the app can do without reading its code.
+Later, one platform-wide MCP server will read these specs, so agents can use
+every vibe app through it. An app with no API beyond `/api/health` (a static
+page, a toy that keeps everything in the browser) needs no other routes:
+don't invent endpoints to fill the spec, and keep `/api/health` declared with
+`createRoute` like any other route.
 - Declare every API route with `createRoute` and zod schemas for its
   parameters, body and responses, and register it with `app.openapi(...)`
   (`app/server/index.ts` has examples). Requests are then validated against
