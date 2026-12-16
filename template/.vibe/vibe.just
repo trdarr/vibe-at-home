@@ -289,7 +289,7 @@ vibe-update:
       --jq '.[] | [.sha, .commit.message] | @tsv' |
     while IFS=$'\t' read -r sha msg; do
       [[ -n "$old" && "$sha" == "$old" ]] && break
-      printf -- '- %s %s\n' "${sha:0:10}" "$(printf '%b' "$msg" | sed '2,$s/^/    /')"
+      printf -- '- %s %s\n' "${sha:0:10}" "$(printf '%b' "$msg" | grep -v '^Co-Authored-By:' | sed '2,$s/^/    /')"
     done
     echo
     echo "Make any app changes these ask for, then commit everything (with .vibe/REVISION)."

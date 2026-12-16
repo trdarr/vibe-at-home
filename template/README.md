@@ -16,5 +16,7 @@ with your coding agent.
   brings in the new files and prints the messages of those commits. **Those
   commit messages are the changelog**: when apps need to change something
   too, say so in the message (e.g. "apps: rename X to Y in deploy/setup.sh").
-  Never commit a `.vibe/REVISION` here.
+  How to write them, and what does and doesn't reach existing apps:
+  [.vibe/maintaining.md](.vibe/maintaining.md). Agents working on this repo
+  are pointed there by `AGENTS.md`.
 - For people: `just` lists what you can run; `just doctor` checks your setup.

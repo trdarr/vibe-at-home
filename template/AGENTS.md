@@ -2,6 +2,10 @@
 
 This repo is a household app on the homelab's **vibe** platform.
 
+(If this repo *is* `trdarr/vibe-template` itself, check with
+`git remote get-url origin`, you're working on the platform, not an app:
+read `.vibe/maintaining.md` and follow that instead.)
+
 1. **Read `.vibe/platform.md` now, all of it.** It's how the platform works,
    how to talk to the person you're working with, the stack, the rules, and
    how to deploy. It's kept up to date by the platform: never edit anything
