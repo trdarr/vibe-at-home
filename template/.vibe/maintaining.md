@@ -49,6 +49,16 @@ apps: <...>
   effect, e.g. a change to `.vibe/setup.sh`.
 - Never break existing apps without an `apps:` path to fix them.
 
+## Issues
+
+Apps' agents report platform problems as issues on this repo (platform.md,
+"Reporting a problem with the platform"). Start with
+`gh issue list --repo trdarr/vibe-template`. Fix the platform, not just the
+reporter's app; when the fix needs app changes, say so in an `apps:` line.
+Close the issue from the commit (`Fixes trdarr/vibe-template#<n>` as the
+last line before the trailers), so the changelog that `just vibe-update`
+prints points back at it.
+
 ## Rules
 
 - Never commit `.vibe/REVISION` here: it's written in app repos only.

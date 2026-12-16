@@ -287,3 +287,30 @@ different repo.
 | pnpm: `ERR_PNPM_IGNORED_BUILDS` | a package wants to run an install script: see "Packages" |
 | `sops`: `no identity matched any of the recipients` | the age key on this Mac isn't the one in `.sops.yaml` |
 | the page loads but data is gone after a deploy | the app writes somewhere other than `DATA_DIR` (`/data`) |
+
+## Reporting a problem with the platform
+
+When the platform itself is in the way (a recipe fails in a way you can't
+fix from this repo, `just doctor` asks for Thomas, these instructions are
+wrong or missing something, or the app needs something the platform
+doesn't offer), file an issue on the template, so Thomas can fix it for
+every app. Don't work around the platform in ways that weaken it (turning
+off isolation, the package rules, the login).
+
+1. Check it's not the app: `just doctor`, `just logs`, the table above.
+2. Check it isn't already reported:
+   `gh issue list --repo trdarr/vibe-template --state all --search "<words>"`.
+   If it is, add a comment with what's new instead.
+3. Tell them what you're reporting, in a sentence, before you send it.
+4. File it:
+   ```
+   gh issue create --repo trdarr/vibe-template --label bug --title "<what's wrong, short>" --body-file <file>
+   ```
+   (`--label enhancement` for something the platform should offer.) In the
+   body: the app (`app` in the justfile, its repo), what you were doing, the
+   exact command and its output (trimmed), `just doctor`'s output, what you
+   already tried, and `.vibe/REVISION`. **Never secrets**: no values from
+   `secrets.enc.yaml`, `/etc/app.env` or `just secrets`, no tokens or keys.
+5. Give them the issue's link, and carry on with whatever doesn't depend on
+   it. Once it's fixed, the fix arrives through `just vibe-update` (its
+   changelog names the issue).
