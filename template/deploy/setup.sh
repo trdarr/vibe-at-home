@@ -1,11 +1,12 @@
 #!/bin/bash
-# Runs as root inside the container on every `just deploy`, after the code is
-# copied to /srv/app. It must be safe to run again and again.
+# The app's part of the container setup. Runs as root on every `just deploy`,
+# after the code is copied to /srv/app and the platform's .vibe/setup.sh has
+# run (system updates, the `app` user, pnpm). Must be safe to run again.
 set -euo pipefail
-export DEBIAN_FRONTEND=noninteractive
+export DEBIAN_FRONTEND=noninteractive CI=true
 
-# Debian packages the app needs (https://packages.debian.org, "trixie").
-PACKAGES=(python3)
+# Extra Debian packages the app needs (https://packages.debian.org, "trixie").
+PACKAGES=()
 
 missing=()
 for p in "${PACKAGES[@]}"; do
@@ -16,15 +17,12 @@ if ((${#missing[@]})); then
   apt-get install -yq --no-install-recommends "${missing[@]}"
 fi
 
-# The app runs as `app`, which owns /data and nothing else.
-id app >/dev/null 2>&1 || useradd --system --home-dir /data --shell /usr/sbin/nologin app
-chown app:app /data
+# Install exactly what the lockfile says (Node included), then build. The
+# store lives outside /root so the app user can read what's linked from it.
+cd /srv/app
+pnpm install --frozen-lockfile --store-dir /var/cache/pnpm-store
+pnpm run build
 chown -R root:root /srv/app
-
-# Build steps go here, e.g.
-#   python3 -m venv /opt/venv && /opt/venv/bin/pip install -q -r /srv/app/requirements.txt
-#   cd /srv/app && npm ci --omit=dev
-# (and point ExecStart in app.service at /opt/venv/bin/python, node, ...)
 
 install -m 0644 /opt/vibe/deploy/app.service /etc/systemd/system/app.service
 systemctl daemon-reload

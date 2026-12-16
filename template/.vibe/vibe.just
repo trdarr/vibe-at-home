@@ -1,0 +1,280 @@
+# The platform's recipes, imported by the app's justfile. It defines `app`
+# and `data_size`; everything else is here.
+#
+# Owned by the platform (vibe-template's .vibe/): don't edit it in an app
+# repo, `just vibe-update` replaces it.
+#
+# Every incus command reads from /dev/null unless something is piped into it:
+# without a terminal, some incus commands wait for input forever.
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+set quiet
+
+vibe_template := "trdarr/vibe-template"
+remote := "homelab"
+project := "vibe"
+image := "images:debian/13/cloud"
+# The project only allows homelab1; volumes still need it spelled out.
+member := "homelab1"
+url := "https://" + app + ".vibe.iiad.cc"
+incus := "incus --project " + project
+
+# Check this Mac's setup, the connection to the homelab and the platform version
+[group('vibe')]
+doctor:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    failed=0
+    ok()   { printf '  \033[32m✓\033[0m %s\n' "$1"; }
+    bad()  { printf '  \033[31m✗\033[0m %s\n      → %s\n' "$1" "$2"; failed=1; }
+    warn() { printf '  \033[33m!\033[0m %s\n      → %s\n' "$1" "$2"; }
+
+    echo "Tools"
+    for t in brew git gh just incus sops age jq pnpm curl; do
+      if command -v "$t" >/dev/null; then ok "$t"; else
+        if [[ "$t" == brew ]]; then bad "Homebrew is missing" "install it from https://brew.sh, then run just doctor again"
+        else bad "$t is missing" "brew install $t"; fi
+      fi
+    done
+
+    echo "GitHub"
+    if ! command -v gh >/dev/null; then :
+    elif ! gh auth status >/dev/null 2>&1; then
+      bad "gh isn't logged in" "gh auth login (pick GitHub.com, HTTPS, log in with a browser)"
+    elif ! gh api "repos/{{ vibe_template }}" --silent 2>/dev/null; then
+      bad "can't see {{ vibe_template }}" "ask Thomas to add your GitHub account to it"
+    else
+      ok "logged in, and {{ vibe_template }} is reachable"
+      have="$(cat .vibe/VERSION 2>/dev/null || echo 0)"
+      latest="$(gh api "repos/{{ vibe_template }}/contents/.vibe/VERSION" --jq .content 2>/dev/null | base64 -d 2>/dev/null | tr -d '[:space:]')"
+      if [[ -z "$latest" ]]; then warn "couldn't read the latest platform version" "try again later"
+      elif (( have < latest )); then bad "the platform files (.vibe/) are out of date: version $have, latest $latest" "run just vibe-update, read .vibe/CHANGELOG.md, then commit"
+      else ok "platform files up to date (version $have)"; fi
+    fi
+
+    echo "Age key (decrypts secrets.enc.yaml)"
+    keyfile="${SOPS_AGE_KEY_FILE:-$HOME/Library/Application Support/sops/age/keys.txt}"
+    if [[ ! -f "$keyfile" ]]; then
+      bad "no age key at $keyfile" "follow 'Set up your Mac' on https://vibe.iiad.cc (make the key, save it in your password manager)"
+    elif ! pub="$(age-keygen -y "$keyfile" 2>/dev/null)"; then
+      bad "the age key file can't be read" "check $keyfile"
+    elif grep -qF "$pub" .sops.yaml; then
+      ok "age key found, and it's the one in .sops.yaml"
+    elif grep -q 'AGE_PUBLIC_KEY' .sops.yaml; then
+      bad ".sops.yaml still has the placeholder" "put your public key in .sops.yaml (age-keygen -y \"$keyfile\" shows it), then commit"
+    else
+      bad "your age key isn't the one in .sops.yaml" "use the age key from your password manager, or put this Mac's public key in .sops.yaml"
+    fi
+    if [[ -f secrets.enc.yaml ]]; then
+      if sops -d secrets.enc.yaml >/dev/null 2>&1; then ok "secrets.enc.yaml decrypts"; else
+        bad "secrets.enc.yaml doesn't decrypt" "the age key on this Mac isn't one it was encrypted for"; fi
+    fi
+
+    echo "Homelab"
+    if ! command -v incus >/dev/null; then :
+    elif ! incus remote list -f csv < /dev/null 2>/dev/null | grep -q '^{{ remote }}[ ,]'; then
+      bad "no incus remote called {{ remote }}" "ask Thomas for a token, then: incus remote add {{ remote }} <token>"
+    elif ! err="$({{ incus }} list {{ remote }}: -f csv -c n < /dev/null 2>&1 >/dev/null)"; then
+      bad "can't list the vibe project: $err" "check the network (home network or Tailscale), then ask Thomas"
+    else
+      ok "connected to {{ remote }}, project {{ project }}"
+    fi
+    code="$(curl -sS -o /dev/null -m 10 -w '%{http_code}' https://vibe.iiad.cc/ 2>/dev/null)"
+    if [[ "$code" =~ ^[1-5] ]]; then ok "https://vibe.iiad.cc answers"; else
+      bad "can't reach https://vibe.iiad.cc" "be on the home network, or turn on Tailscale"; fi
+
+    echo "This app"
+    if [[ "{{ app }}" == change-me ]]; then
+      bad "the app has no name yet" "set app := \"…\" at the top of the justfile"
+    elif [[ ! "{{ app }}" =~ ^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$ ]]; then
+      bad "app name '{{ app }}' isn't valid" "lowercase letters, digits and dashes, starting with a letter"
+    else
+      ok "app name: {{ app }} → {{ url }}"
+    fi
+    if origin="$(git remote get-url origin 2>/dev/null)"; then ok "git origin: $origin"; else
+      bad "this repo has no GitHub remote (origin)" "create the repo from the template with gh (see .vibe/platform.md)"; fi
+    git config user.name >/dev/null || bad "git doesn't know your name" "git config --global user.name \"Your Name\""
+
+    # Node: pinned in app/package.json (devEngines.runtime). Keep it on a
+    # supported LTS line; endoflife.date says which ones those are.
+    pin="$(jq -r '.devEngines.runtime.version // empty' app/package.json 2>/dev/null)"
+    major="${pin%%[.x]*}"; major="${major#^}"; major="${major#~}"
+    if [[ -z "$pin" ]]; then
+      bad "no Node version pinned in app/package.json" "add devEngines.runtime (see .vibe/platform.md, \"Stack\")"
+    elif releases="$(curl -fsS -m 10 https://endoflife.date/api/v1/products/nodejs 2>/dev/null)"; then
+      read -r lts eol eolfrom < <(jq -r --arg m "$major" '.result.releases[] | select(.name == $m) | "\(.isLts) \(.isEol) \(.eolFrom)"' <<<"$releases")
+      newest="$(jq -r '[.result.releases[] | select(.isLts and (.isEol | not))][0].name' <<<"$releases")"
+      soon="$(date -v+90d +%F)"
+      if [[ "$lts" != true ]]; then bad "Node $pin isn't an LTS release" "pin the current LTS: \"$newest.x\" in app/package.json, then pnpm install"
+      elif [[ "$eol" == true ]]; then bad "Node $pin is no longer supported (since $eolfrom)" "move to \"$newest.x\" in app/package.json, then pnpm install"
+      elif [[ "$eolfrom" < "$soon" ]]; then warn "Node $pin stops being supported on $eolfrom" "move to \"$newest.x\" soon"
+      else ok "Node $pin (LTS, supported until $eolfrom)"; fi
+    else
+      warn "couldn't check the Node version against endoflife.date" "try again later"
+    fi
+
+    # The supply-chain rules in app/pnpm-workspace.yaml must stay on.
+    ws=app/pnpm-workspace.yaml
+    age="$(sed -n 's/^minimumReleaseAge: *\([0-9]*\).*/\1/p' "$ws" 2>/dev/null)"
+    if [[ -z "$age" || "$age" -lt 10080 ]]; then bad "minimumReleaseAge in $ws is missing or below 10080 (7 days)" "set it back to 10080 (see .vibe/platform.md, \"Packages\")"
+    elif ! grep -q '^strictDepBuilds: *true' "$ws" || ! grep -q '^blockExoticSubdeps: *true' "$ws"; then
+      bad "strictDepBuilds or blockExoticSubdeps is off in $ws" "set both back to true (see .vibe/platform.md, \"Packages\")"
+    elif grep -q '^dangerouslyAllowAllBuilds: *true' "$ws"; then
+      bad "dangerouslyAllowAllBuilds is on in $ws" "remove it (see .vibe/platform.md, \"Packages\")"
+    else ok "package rules in $ws are on"; fi
+
+    echo
+    if (( failed )); then echo "Some checks failed: fix them and run just doctor again."; exit 1; fi
+    echo "All good."
+
+# Create the app if needed, copy the code and secrets, set up and build in the container, check the URL
+[group('vibe')]
+deploy: _check-name
+    #!/usr/bin/env bash
+    set -euo pipefail
+    target="{{ remote }}:{{ app }}"
+    owner="$(git remote get-url origin 2>/dev/null || pwd)"
+
+    if {{ incus }} info "$target" < /dev/null >/dev/null 2>&1; then
+      # Refuse to deploy over a container that another repo created.
+      have="$({{ incus }} config get "$target" user.vibe.repo < /dev/null)"
+      if [[ "$have" != "$owner" ]]; then
+        echo "The container {{ app }} belongs to another repo (${have:-none})." >&2
+        echo "Pick another app name in the justfile." >&2
+        exit 1
+      fi
+      {{ incus }} start "$target" < /dev/null 2>/dev/null || true
+    else
+      echo "→ creating the container {{ app }}"
+      if ! {{ incus }} storage volume show {{ remote }}:local {{ app }}-data < /dev/null >/dev/null 2>&1; then
+        {{ incus }} storage volume create {{ remote }}:local {{ app }}-data --target {{ member }} \
+          size={{ data_size }} snapshots.schedule=@daily snapshots.expiry=2w < /dev/null
+      fi
+      {{ incus }} init {{ image }} "$target" -c user.vibe.repo="$owner" < /dev/null
+      {{ incus }} config device add "$target" data disk pool=local source={{ app }}-data path=/data < /dev/null
+      {{ incus }} start "$target" < /dev/null
+    fi
+
+    echo "→ waiting for the container to finish booting"
+    {{ incus }} exec "$target" -- cloud-init status --wait < /dev/null >/dev/null || true
+
+    echo "→ copying the code"
+    # Replace /srv/app and /opt/vibe as a whole, so deleted files go too.
+    # Local build output, dependencies and dev data stay on the Mac.
+    tarc() { COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata \
+      --exclude node_modules --exclude dist --exclude .data --exclude '*.tsbuildinfo' "$@"; }
+    tarc -C app -cf - . | {{ incus }} exec "$target" -- sh -c \
+      'rm -rf /srv/app.new && mkdir -p /srv/app.new && tar -C /srv/app.new -xf - && rm -rf /srv/app && mv /srv/app.new /srv/app'
+    tarc -cf - deploy .vibe/setup.sh | {{ incus }} exec "$target" -- sh -c \
+      'rm -rf /opt/vibe && mkdir -p /opt/vibe && tar -C /opt/vibe -xf -'
+
+    echo "→ secrets"
+    # Decrypted straight into the container: never printed, never on disk here.
+    if [[ -f secrets.enc.yaml ]]; then
+      sops -d --output-type dotenv secrets.enc.yaml | {{ incus }} exec "$target" -- sh -c \
+        'umask 077 && cat > /etc/app.env.new && mv /etc/app.env.new /etc/app.env'
+    else
+      {{ incus }} exec "$target" -- sh -c 'umask 077 && : > /etc/app.env' < /dev/null
+    fi
+
+    echo "→ platform setup (system updates, pnpm)"
+    {{ incus }} exec "$target" -- bash /opt/vibe/.vibe/setup.sh < /dev/null
+    echo "→ app setup (deploy/setup.sh: install, build, restart)"
+    {{ incus }} exec "$target" -- bash /opt/vibe/deploy/setup.sh < /dev/null
+
+    echo "→ checking {{ url }}"
+    for i in $(seq 1 30); do
+      code="$(curl -sS -o /dev/null -m 5 -w '%{http_code}' "{{ url }}" 2>/dev/null || true)"
+      if [[ "$code" =~ ^[1-4] ]]; then echo "Live: {{ url }} (HTTP $code)"; exit 0; fi
+      sleep 2
+    done
+    echo "{{ url }} doesn't answer yet (last HTTP status: $code). Recent logs:" >&2
+    {{ incus }} exec "$target" -- journalctl -u app -n 30 --no-pager < /dev/null >&2 || true
+    exit 1
+
+# Is the container running, and does the URL answer?
+[group('vibe')]
+status: _check-name
+    {{ incus }} list {{ remote }}: {{ app }} -c nsL4 < /dev/null
+    {{ incus }} exec {{ remote }}:{{ app }} -- systemctl status app --no-pager -n 0 < /dev/null || true
+    curl -sS -o /dev/null -m 10 -w '{{ url }} → HTTP %{http_code}\n' {{ url }} || true
+
+# Show the app's recent log lines
+[group('vibe')]
+logs lines="100": _check-name
+    {{ incus }} exec {{ remote }}:{{ app }} -- journalctl -u app -n {{ lines }} --no-pager < /dev/null
+
+# Restart the app (without redeploying)
+[group('vibe')]
+restart: _check-name
+    {{ incus }} exec {{ remote }}:{{ app }} -- systemctl restart app < /dev/null
+
+# Run one command in the container, e.g. `just exec ls -la /data`
+[group('vibe')]
+[positional-arguments]
+exec +command: _check-name
+    {{ incus }} exec {{ remote }}:{{ app }} -- "$@" < /dev/null
+
+# Open a shell in the container (for a person, not an agent)
+[group('vibe')]
+shell: _check-name
+    {{ incus }} exec {{ remote }}:{{ app }} -- bash
+
+# Edit the secrets (opens them decrypted in an editor, encrypts on save)
+[group('vibe')]
+secrets:
+    sops secrets.enc.yaml
+
+# List the names of the secrets (never the values)
+[group('vibe')]
+secret-keys:
+    if [[ -f secrets.enc.yaml ]]; then sops -d --output-type dotenv secrets.enc.yaml | cut -d= -f1; else echo "no secrets yet"; fi
+
+# Snapshot /data now (it's also snapshotted daily; all snapshots are kept two weeks)
+[group('vibe')]
+snapshot name=`date +manual-%Y%m%d-%H%M%S`: _check-name
+    {{ incus }} storage volume snapshot create {{ remote }}:local {{ app }}-data {{ name }} < /dev/null
+    {{ incus }} storage volume info {{ remote }}:local {{ app }}-data < /dev/null | sed -n '/^Snapshots:/,$p'
+
+# Copy /data to this Mac as a .tar.gz (in ~/vibe-backups/<app>/)
+[group('vibe')]
+pull-data: _check-name
+    mkdir -p ~/vibe-backups/{{ app }}
+    {{ incus }} exec {{ remote }}:{{ app }} -- tar -C /data -czf - . < /dev/null > ~/vibe-backups/{{ app }}/{{ app }}-data-$(date +%Y%m%d-%H%M%S).tar.gz
+    ls -lh ~/vibe-backups/{{ app }} | tail -3
+
+# Delete the container (keeps /data; `just deploy` makes a new one)
+[group('vibe')]
+[confirm("Delete the container? /data is kept. (y/N)")]
+destroy: _check-name
+    {{ incus }} delete --force {{ remote }}:{{ app }} < /dev/null
+
+# Delete /data and all its snapshots. Cannot be undone.
+[group('vibe')]
+[confirm("Delete /data and ALL its snapshots for good? This cannot be undone. (y/N)")]
+destroy-data: _check-name
+    {{ incus }} storage volume delete {{ remote }}:local {{ app }}-data < /dev/null
+
+# Replace .vibe/ with the latest platform files from the template
+[group('vibe')]
+vibe-update:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+    gh api "repos/{{ vibe_template }}/tarball/main" > "$tmp/template.tar.gz"
+    mkdir "$tmp/t"
+    tar -xzf "$tmp/template.tar.gz" -C "$tmp/t" --strip-components=1
+    [[ -f "$tmp/t/.vibe/VERSION" ]] || { echo "The template has no .vibe/VERSION; not updating." >&2; exit 1; }
+    old="$(cat .vibe/VERSION 2>/dev/null || echo 0)"
+    new="$(cat "$tmp/t/.vibe/VERSION")"
+    rm -rf .vibe
+    cp -R "$tmp/t/.vibe" .vibe
+    echo "Platform files: version $old → $new"
+    git status --short .vibe
+    if [[ "$old" != "$new" ]]; then
+      echo "Read .vibe/CHANGELOG.md from version $old up: it says if the app needs changes too."
+    fi
+
+[private]
+_check-name:
+    if [[ "{{ app }}" == change-me ]]; then echo "Set app := \"…\" at the top of the justfile first." >&2; exit 1; fi

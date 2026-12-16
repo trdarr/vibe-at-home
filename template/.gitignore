@@ -1,4 +1,8 @@
 .DS_Store
+node_modules/
+app/dist/
+# Local data from `just dev`.
+app/.data/
 # Decrypted secrets must never be committed.
 *.dec.yaml
 .env

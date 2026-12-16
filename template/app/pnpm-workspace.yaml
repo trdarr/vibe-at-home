@@ -1,0 +1,14 @@
+# Supply-chain rules (see .vibe/platform.md, "Packages"). Don't loosen them.
+# Only install versions that have been public for at least 7 days: most
+# malicious releases are caught and pulled within that time.
+minimumReleaseAge: 10080
+# Refuse a version whose publishing is less trustworthy than earlier ones
+# (e.g. no longer published from CI with provenance).
+trustPolicy: no-downgrade
+# Dependencies of dependencies must come from the registry, not git or URLs.
+blockExoticSubdeps: true
+# Install scripts are the main way malicious packages run code. They're off
+# unless listed under allowBuilds; an unlisted one fails the install.
+strictDepBuilds: true
+allowBuilds:
+  esbuild: false

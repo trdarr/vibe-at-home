@@ -1,0 +1,219 @@
+# The vibe platform
+
+You're building a web app for a household and deploying it on the homelab's
+**vibe** platform. This file is the platform's part of your instructions; the
+repo's `AGENTS.md` has notes about this particular app.
+
+## Who you're working with
+
+The person you're talking to is not a developer, but has vibe coded before.
+They won't read the code: you're responsible for it being sound.
+- Explain what you're doing in plain words. No jargon without a one-line
+  explanation.
+- Do the technical work yourself (commands, code, deploys). Only ask them to
+  act when it truly needs them: a password, a secret value, a login, a
+  decision, or something on their computer that you can't do.
+- When something fails, say what it means and what you'll try next, rather
+  than pasting the error.
+- Show them the result: after a deploy, give them the link.
+- Ask about what they want (features, look, who uses it), not about
+  technical choices you can make yourself.
+
+## Every session
+
+1. `just doctor`. It checks the Mac's tools, GitHub, the age key, the
+   connection to the homelab, the platform version, the Node version and the
+   package rules, and says how to fix what's wrong. Fix what it reports, walk
+   them through anything that needs them, and run it again until it passes.
+   Don't work around a failed check.
+2. If it says the platform files are out of date: `just vibe-update`, read
+   the new entries in `.vibe/CHANGELOG.md`, make any app changes they ask
+   for, and commit.
+3. If `app` in the `justfile` is still `change-me`, agree on a name with them
+   (see "The app's name").
+
+## Starting a new app
+
+Each app is its own private GitHub repo, created from the template:
+
+```bash
+gh repo create <name> --private --template trdarr/vibe-template --clone
+cd <name>
+```
+
+Then set `app` in the `justfile`, put their age public key in `.sops.yaml`
+(`just doctor` shows how), and commit.
+
+## The platform
+
+- Each app is one Linux container (Debian 13) on a home server, in the Incus
+  project `vibe`, reached with the `incus` command through the remote
+  `homelab`.
+- It's live at `https://<app>.vibe.iiad.cc` as soon as something in the
+  container answers HTTP on **port 8080**. There's nothing else to set up:
+  no DNS, no proxy config, no certificates.
+- Only reachable at home or over the household's Tailscale. Not public.
+- Persistent data goes in **`/data`**, a separate volume that survives
+  redeploys and even deleting the container. It's snapshotted daily, and
+  snapshots are kept two weeks. Everything else in the container is rebuilt
+  by `just deploy`.
+- Defaults per app: 1 CPU, 1 GB RAM, 10 GB disk, 5 GB for `/data`. The whole
+  project has 4 CPUs, 8 GB and 10 apps, shared with their other apps.
+- No Docker. Extra Debian packages go in `deploy/setup.sh`.
+- The container installs Debian's security updates by itself, daily.
+
+## The repo
+
+| Path | What | Whose |
+|---|---|---|
+| `.vibe/` | the platform: these instructions, the deploy recipes, the container's base setup | the platform's: never edit, `just vibe-update` replaces it |
+| `AGENTS.md` | notes about this app for the next session | the app's: keep it current |
+| `justfile` | the app's name, `/data` size, and app recipes (`dev`, `check`); imports `.vibe/vibe.just` | the app's |
+| `app/` | the code. `just deploy` copies it to `/srv/app` in the container (without `node_modules`, `dist`, `.data`) | the app's |
+| `deploy/setup.sh` | runs as root in the container on every deploy, after the platform's setup: extra packages, install, build, restart | the app's |
+| `deploy/app.service` | the systemd service that runs the app as user `app` | the app's |
+| `secrets.enc.yaml` | encrypted secrets (sops), safe to commit. Created on the first `just secrets` | the app's |
+
+## The app contract
+
+- Listen on port **8080**, on all addresses. The template's server listens
+  on `::` (IPv6 and IPv4); don't change it to `127.0.0.1` or `localhost`: the
+  router reaches the app from outside the container.
+- Read `PORT` and `DATA_DIR` from the environment (the service sets 8080 and
+  `/data`; `just dev` uses 8787 and `app/.data`). Keep all data under
+  `DATA_DIR`.
+- Secrets arrive as environment variables (see "Secrets").
+- The app runs as user `app`, which owns `/data` and nothing else. The code in
+  `/srv/app` is read-only to it.
+
+## Stack
+
+The template comes set up with this; stick to it unless the person asks for
+something else or the app truly needs it.
+
+- **TypeScript** everywhere.
+- **Frontend:** React, built with Vite, styled with Tailwind CSS, components
+  from **shadcn/ui** (add them with `pnpm exec shadcn add <component>`; they
+  land in `app/src/components/ui/`). If the person prefers another component
+  library or look, use theirs. Add other well-known libraries when the app
+  needs them (charts, dates, forms, …), through `pnpm add` like any package.
+- **Server:** `app/server/`, Hono on Node. Node runs the TypeScript directly
+  (no build step), so only erasable TypeScript there: no `enum`, no
+  `namespace`, no parameter properties, and local imports end in `.ts`. It
+  serves the API under `/api` and the built frontend for everything else.
+- **Data:** SQLite through Node's built-in `node:sqlite`, in `DATA_DIR`
+  (`app/server/db.ts`). Don't add PostgreSQL, Redis or the like unless the app
+  truly needs them; if it does, run them in the same container.
+- **Node:** pinned in `app/package.json` under `devEngines.runtime` to an LTS
+  release line (e.g. `"26.x"`). pnpm downloads that exact Node, on the Mac
+  and in the container, and records it in the lockfile. `just doctor` warns
+  when the line is about to lose support; then move to the newest LTS line
+  and run `pnpm install`.
+- **pnpm:** pinned under `packageManager` in `app/package.json`. Use pnpm for
+  everything (never `npm`, `npx` or `yarn`).
+- Develop on the Mac with `just dev` (the frontend at `http://localhost:5173`
+  reloads as you change code; the API runs on 8787 behind it). `just check`
+  type-checks and builds like a deploy does: run it before deploying.
+
+## Packages
+
+Nobody reviews the packages this app uses, so the rules do it. They're in
+`app/pnpm-workspace.yaml`, and `just doctor` checks they're still on.
+- **Only install versions that are at least 7 days old**
+  (`minimumReleaseAge: 10080`). Most malicious releases are caught and pulled
+  within days. If pnpm says a version is too new, use the newest one that's
+  old enough. Never lower the setting or add exclusions.
+- **No install scripts** unless approved (`strictDepBuilds: true`). If an
+  install fails with `ERR_PNPM_IGNORED_BUILDS`, look for an alternative
+  package or a way to do without the script (many work without it, then mark
+  it `false` under `allowBuilds`). Only set one to `true` if there's no way
+  around it, and tell the person which package and why. Never set
+  `dangerouslyAllowAllBuilds`.
+- `trustPolicy: no-downgrade` and `blockExoticSubdeps: true` stay as they are.
+- **Never run packages straight from the internet**: no `npx`, `pnpm dlx`,
+  `pnpm create`, `npm exec`, `bunx`, or `curl … | sh`. If you need a tool, add
+  it as a dev dependency (`pnpm add -D`) so the rules above apply, then run
+  it with `pnpm exec`.
+- Prefer well-known, widely used packages, and fewer of them.
+- Commit `app/pnpm-lock.yaml`. Deploys install exactly what it says.
+
+## Workflow
+
+- Change the code, check it locally (`just dev`, `just check`), then
+  `just deploy`. It creates the container and volume the first time, copies
+  the code, installs the secrets, runs the platform's setup and
+  `deploy/setup.sh` (install, build, restart), then checks the URL. Read its
+  output.
+- After it works, show them the link and **commit and push** with a short
+  message saying what changed. The repo on GitHub is their backup of the
+  code. Never commit unencrypted secrets.
+- To look around: `just status`, `just logs`, `just exec <command>` (runs one
+  command in the container, e.g. `just exec ls -la /data`).
+- Before a risky change to stored data (a migration, say): `just snapshot`.
+  `just pull-data` copies `/data` to their Mac.
+
+## Users and logins
+
+The platform has no login, and these apps don't need passwords: only the
+household can reach them. If the app needs to tell people apart, keep a
+`users` table and let them pick who they are (remember it in a cookie). If
+they want to hide something (a surprise!), HTTP basic auth on that part is
+enough. Real single sign-on may come later.
+
+## Secrets
+
+API keys, passwords and the like go in `secrets.enc.yaml`, encrypted with
+sops and age. It's safe to commit; only their age key can open it.
+- **They** add or change values: tell them to run `just secrets`, which opens
+  the file decrypted in an editor and encrypts it again on save. Tell them
+  the key name to use. Keys are flat, UPPER_CASE, one per line:
+  `BANK_API_KEY: abc123`.
+- **Never read, print or echo a secret value**, and never put one in code, in
+  a command line you show them, or in git unencrypted. To see which keys
+  exist: `just secret-keys`.
+- `just deploy` writes them to `/etc/app.env` in the container (only root can
+  read it), and the service passes them to the app as environment variables.
+  For `just dev`, ask them before decrypting anything onto the Mac.
+- The age key (`~/Library/Application Support/sops/age/keys.txt`) is the only
+  way to decrypt. It should be in their password manager.
+
+## The app's name
+
+`app` at the top of the `justfile`. It's the container's name and the URL:
+`https://<app>.vibe.iiad.cc`. Lowercase letters, digits and dashes, short.
+Agree on it with them before the first deploy: renaming later means a new
+container (and moving `/data`). Taken: `hello` (the vibe landing page),
+`vibe-router`. `just deploy` refuses to touch a container that belongs to a
+different repo.
+
+## Rules
+
+- **Ask before anything destructive**: `just destroy` (deletes the container),
+  `just destroy-data` (deletes `/data` and its snapshots, cannot be undone),
+  deleting or overwriting data in `/data`, rewriting git history.
+- Only use the recipes, and plain `incus` commands only for this app's own
+  container and volume in project `vibe`. Don't touch other apps, even if
+  you can see them.
+- Append `< /dev/null` to every `incus` command you type yourself (unless
+  you're piping something into it): without a terminal, some incus commands
+  wait for input forever.
+- `incus`, `gh`, `pnpm`, `curl` and `git push` need the network (on the home
+  network or Tailscale for the homelab). If your sandbox blocks network
+  access, ask them to allow it for this project.
+- Don't guess about the platform. If something here doesn't match what you
+  see, say so to them, plainly. Thomas runs the platform; problems with it
+  (not with the app) are his to fix.
+
+## Troubleshooting
+
+| Symptom | Likely cause |
+|---|---|
+| `vibe: nothing answers at <app>.incus:8080 (... no such host)` | the container doesn't exist or isn't running: `just status` |
+| `vibe: nothing answers ... connection refused` | the app isn't running or listening on 8080 on all addresses: `just logs` |
+| `just deploy` hangs on "waiting for the container" | first boot, no network yet; wait a minute, then `just status` |
+| `Permission denied` / `not authorized` from incus | the certificate isn't set up right: run `just doctor`, then ask Thomas |
+| `Project isn't allowed to use this cluster member` | a command without `--project vibe` or with the wrong target; use the recipes |
+| pnpm: a version doesn't meet `minimumReleaseAge` | it's less than 7 days old: use an older version |
+| pnpm: `ERR_PNPM_IGNORED_BUILDS` | a package wants to run an install script: see "Packages" |
+| `sops`: `no identity matched any of the recipients` | the age key on this Mac isn't the one in `.sops.yaml` |
+| the page loads but data is gone after a deploy | the app writes somewhere other than `DATA_DIR` (`/data`) |

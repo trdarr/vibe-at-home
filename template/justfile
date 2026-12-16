@@ -1,10 +1,7 @@
-# Everything you run for this app. `just` lists the recipes.
-#
-# Every incus command reads from /dev/null unless something is piped into it:
-# without a terminal, some incus commands wait for input forever.
+# This app's recipes. `just` lists them all; the platform's (deploy, logs,
+# doctor, …) come from .vibe/vibe.just.
 
-set shell := ["bash", "-euo", "pipefail", "-c"]
-set quiet
+import '.vibe/vibe.just'
 
 # The app's name: the container's name and https://<app>.vibe.iiad.cc.
 # Lowercase letters, digits and dashes. Agree on it before the first deploy.
@@ -13,196 +10,14 @@ app := "change-me"
 # Size of the /data volume (it can be grown later, not shrunk).
 data_size := "5GiB"
 
-remote := "homelab"
-project := "vibe"
-image := "images:debian/13/cloud"
-# The project only allows homelab1; volumes still need it spelled out.
-member := "homelab1"
-url := "https://" + app + ".vibe.iiad.cc"
-incus := "incus --project " + project
-
 [private]
 default:
     just --list --unsorted
 
-# Check that this Mac is set up and can reach the platform
-doctor:
-    #!/usr/bin/env bash
-    set -uo pipefail
-    failed=0
-    ok()   { printf '  \033[32m✓\033[0m %s\n' "$1"; }
-    bad()  { printf '  \033[31m✗\033[0m %s\n      → %s\n' "$1" "$2"; failed=1; }
+# Run the app on this Mac: http://localhost:5173 (changes show up live), data in app/.data
+dev:
+    cd app && pnpm install && pnpm dev
 
-    echo "Tools"
-    for t in brew git just incus sops age age-keygen curl; do
-      if command -v "$t" >/dev/null; then ok "$t"; else
-        case "$t" in
-          brew) bad "Homebrew is missing" "install it from https://brew.sh, then run just doctor again" ;;
-          age-keygen) bad "age-keygen is missing" "brew install age" ;;
-          *) bad "$t is missing" "brew install $t" ;;
-        esac
-      fi
-    done
-
-    echo "Age key (decrypts secrets.enc.yaml)"
-    keyfile="${SOPS_AGE_KEY_FILE:-$HOME/Library/Application Support/sops/age/keys.txt}"
-    if [[ ! -f "$keyfile" ]]; then
-      bad "no age key at $keyfile" "follow 'Set up your Mac' on https://vibe.iiad.cc (age-keygen, then save the key in your password manager)"
-    elif ! pub="$(age-keygen -y "$keyfile" 2>/dev/null)"; then
-      bad "the age key file can't be read" "check $keyfile"
-    elif grep -qF "$pub" .sops.yaml; then
-      ok "age key found, and it's the one in .sops.yaml"
-    elif grep -q 'AGE_PUBLIC_KEY' .sops.yaml; then
-      bad ".sops.yaml still has the placeholder" "put your public key in .sops.yaml (age-keygen -y \"$keyfile\" shows it), then commit"
-    else
-      bad "your age key isn't the one in .sops.yaml" "use the age key from your password manager, or put this Mac's public key in .sops.yaml"
-    fi
-    if [[ -f secrets.enc.yaml ]]; then
-      if sops -d secrets.enc.yaml >/dev/null 2>&1; then ok "secrets.enc.yaml decrypts"; else
-        bad "secrets.enc.yaml doesn't decrypt" "the age key on this Mac isn't one it was encrypted for"; fi
-    fi
-
-    echo "Homelab"
-    if ! command -v incus >/dev/null; then
-      bad "can't check without incus" "brew install incus"
-    elif ! incus remote list -f csv < /dev/null 2>/dev/null | grep -q '^{{ remote }}[ ,]'; then
-      bad "no incus remote called {{ remote }}" "ask Thomas for a token, then: incus remote add {{ remote }} <token>"
-    elif ! err="$({{ incus }} list {{ remote }}: -f csv -c n < /dev/null 2>&1 >/dev/null)"; then
-      bad "can't list the vibe project: $err" "check the network (home network or Tailscale), then ask Thomas"
-    else
-      ok "connected to {{ remote }}, project {{ project }}"
-    fi
-    code="$(curl -sS -o /dev/null -m 10 -w '%{http_code}' https://vibe.iiad.cc/ 2>/dev/null)"
-    if [[ "$code" =~ ^[1-5] ]]; then ok "https://vibe.iiad.cc answers"; else
-      bad "can't reach https://vibe.iiad.cc" "be on the home network, or turn on Tailscale"; fi
-
-    echo "This app"
-    if [[ "{{ app }}" == change-me ]]; then
-      bad "the app has no name yet" "set app := \"…\" at the top of the justfile"
-    elif [[ ! "{{ app }}" =~ ^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$ ]]; then
-      bad "app name '{{ app }}' isn't valid" "lowercase letters, digits and dashes, starting with a letter"
-    else
-      ok "app name: {{ app }} → {{ url }}"
-    fi
-    if origin="$(git remote get-url origin 2>/dev/null)"; then ok "git origin: $origin"; else
-      bad "this repo has no GitHub remote (origin)" "fork vibe-template on GitHub and clone the fork"; fi
-    git config user.name >/dev/null || bad "git doesn't know your name" "git config --global user.name \"Your Name\""
-
-    echo
-    if (( failed )); then echo "Some checks failed: fix them and run just doctor again."; exit 1; fi
-    echo "All good."
-
-# Create the app if needed, copy the code and secrets, run deploy/setup.sh, restart, check the URL
-deploy: _check-name
-    #!/usr/bin/env bash
-    set -euo pipefail
-    target="{{ remote }}:{{ app }}"
-    owner="$(git remote get-url origin 2>/dev/null || pwd)"
-
-    if {{ incus }} info "$target" < /dev/null >/dev/null 2>&1; then
-      # Refuse to deploy over a container that another repo created.
-      have="$({{ incus }} config get "$target" user.vibe.repo < /dev/null)"
-      if [[ "$have" != "$owner" ]]; then
-        echo "The container {{ app }} belongs to another repo ($have)." >&2
-        echo "Pick another app name in the justfile." >&2
-        exit 1
-      fi
-      {{ incus }} start "$target" < /dev/null 2>/dev/null || true
-    else
-      echo "→ creating the container {{ app }}"
-      if ! {{ incus }} storage volume show {{ remote }}:local {{ app }}-data < /dev/null >/dev/null 2>&1; then
-        {{ incus }} storage volume create {{ remote }}:local {{ app }}-data --target {{ member }} \
-          size={{ data_size }} snapshots.schedule=@daily snapshots.expiry=2w < /dev/null
-      fi
-      {{ incus }} init {{ image }} "$target" -c user.vibe.repo="$owner" < /dev/null
-      {{ incus }} config device add "$target" data disk pool=local source={{ app }}-data path=/data < /dev/null
-      {{ incus }} start "$target" < /dev/null
-    fi
-
-    echo "→ waiting for the container to finish booting"
-    {{ incus }} exec "$target" -- cloud-init status --wait < /dev/null >/dev/null || true
-
-    echo "→ copying the code"
-    # Replace /srv/app and /opt/vibe/deploy as a whole, so deleted files go too.
-    COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C app -cf - . | {{ incus }} exec "$target" -- sh -c \
-      'rm -rf /srv/app.new && mkdir -p /srv/app.new && tar -C /srv/app.new -xf - && rm -rf /srv/app && mv /srv/app.new /srv/app'
-    COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -C deploy -cf - . | {{ incus }} exec "$target" -- sh -c \
-      'rm -rf /opt/vibe/deploy && mkdir -p /opt/vibe/deploy && tar -C /opt/vibe/deploy -xf -'
-
-    echo "→ secrets"
-    # Decrypted straight into the container: never printed, never on disk here.
-    if [[ -f secrets.enc.yaml ]]; then
-      sops -d --output-type dotenv secrets.enc.yaml | {{ incus }} exec "$target" -- sh -c \
-        'umask 077 && cat > /etc/app.env.new && mv /etc/app.env.new /etc/app.env'
-    else
-      {{ incus }} exec "$target" -- sh -c 'umask 077 && : > /etc/app.env' < /dev/null
-    fi
-
-    echo "→ running deploy/setup.sh"
-    {{ incus }} exec "$target" -- bash /opt/vibe/deploy/setup.sh < /dev/null
-
-    echo "→ checking {{ url }}"
-    for i in $(seq 1 30); do
-      code="$(curl -sS -o /dev/null -m 5 -w '%{http_code}' "{{ url }}" 2>/dev/null || true)"
-      if [[ "$code" =~ ^[1-4] ]]; then echo "Live: {{ url }} (HTTP $code)"; exit 0; fi
-      sleep 2
-    done
-    echo "{{ url }} doesn't answer yet (last HTTP status: $code). Recent logs:" >&2
-    {{ incus }} exec "$target" -- journalctl -u app -n 30 --no-pager < /dev/null >&2 || true
-    exit 1
-
-# Is the container running, and does the URL answer?
-status: _check-name
-    {{ incus }} list {{ remote }}: {{ app }} -c nsL4 < /dev/null
-    {{ incus }} exec {{ remote }}:{{ app }} -- systemctl status app --no-pager -n 0 < /dev/null || true
-    curl -sS -o /dev/null -m 10 -w '{{ url }} → HTTP %{http_code}\n' {{ url }} || true
-
-# Show the app's recent log lines
-logs lines="100": _check-name
-    {{ incus }} exec {{ remote }}:{{ app }} -- journalctl -u app -n {{ lines }} --no-pager < /dev/null
-
-# Restart the app (without redeploying)
-restart: _check-name
-    {{ incus }} exec {{ remote }}:{{ app }} -- systemctl restart app < /dev/null
-
-# Run one command in the container, e.g. `just exec ls -la /data`
-[positional-arguments]
-exec +command: _check-name
-    {{ incus }} exec {{ remote }}:{{ app }} -- "$@" < /dev/null
-
-# Open a shell in the container (for a person, not an agent)
-shell: _check-name
-    {{ incus }} exec {{ remote }}:{{ app }} -- bash
-
-# Edit the secrets (opens them decrypted in an editor, encrypts on save)
-secrets:
-    sops secrets.enc.yaml
-
-# List the names of the secrets (never the values)
-secret-keys:
-    if [[ -f secrets.enc.yaml ]]; then sops -d --output-type dotenv secrets.enc.yaml | cut -d= -f1; else echo "no secrets yet"; fi
-
-# Snapshot /data now (it's also snapshotted daily, kept two weeks)
-snapshot name=`date +manual-%Y%m%d-%H%M%S`: _check-name
-    {{ incus }} storage volume snapshot create {{ remote }}:local {{ app }}-data {{ name }} < /dev/null
-    {{ incus }} storage volume info {{ remote }}:local {{ app }}-data < /dev/null | sed -n '/^Snapshots:/,$p'
-
-# Copy /data to this Mac as a .tar.gz (in ~/vibe-backups/<app>/)
-pull-data: _check-name
-    mkdir -p ~/vibe-backups/{{ app }}
-    {{ incus }} exec {{ remote }}:{{ app }} -- tar -C /data -czf - . < /dev/null > ~/vibe-backups/{{ app }}/{{ app }}-data-$(date +%Y%m%d-%H%M%S).tar.gz
-    ls -lh ~/vibe-backups/{{ app }} | tail -3
-
-# Delete the container (keeps /data; `just deploy` makes a new one)
-[confirm("Delete the container? /data is kept. (y/N)")]
-destroy: _check-name
-    {{ incus }} delete --force {{ remote }}:{{ app }} < /dev/null
-
-# Delete /data and all its snapshots. Cannot be undone.
-[confirm("Delete /data and ALL its snapshots for good? This cannot be undone. (y/N)")]
-destroy-data: _check-name
-    {{ incus }} storage volume delete {{ remote }}:local {{ app }}-data < /dev/null
-
-[private]
-_check-name:
-    if [[ "{{ app }}" == change-me ]]; then echo "Set app := \"…\" at the top of the justfile first." >&2; exit 1; fi
+# Type-check and build, like a deploy does
+check:
+    cd app && pnpm install && pnpm run build
