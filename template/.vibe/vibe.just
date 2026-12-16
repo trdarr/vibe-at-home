@@ -98,14 +98,21 @@ doctor:
     else
       ok "app name: {{ app }} → {{ url }}"
     fi
-    # Isolation keeps other apps from calling this one directly, past the
-    # login. It comes from the project's default profile; nothing should turn
-    # it off.
+    # The network rules keep the app to the internet: no LAN (the ACL), no
+    # other apps (port isolation), no sending as someone else (filtering).
+    # They come from the project's default profile; nothing should turn them
+    # off.
     if {{ incus }} info "{{ app }}" < /dev/null >/dev/null 2>&1; then
-      if {{ incus }} config show "{{ app }}" -e < /dev/null 2>/dev/null | grep -q 'security.port_isolation: "true"'; then
-        ok "container {{ app }} is isolated from other apps"
+      nic="$({{ incus }} config show "{{ app }}" -e < /dev/null 2>/dev/null | sed -n '/^  eth0:/,/type: nic/p')"
+      missing=()
+      grep -q 'security.port_isolation: "true"' <<<"$nic" || missing+=(port_isolation)
+      grep -q 'security.acls: vibe-apps' <<<"$nic" || missing+=("acls (vibe-apps)")
+      grep -q 'security.ipv4_filtering: "true"' <<<"$nic" || missing+=(ipv4_filtering)
+      grep -q 'security.ipv6_filtering: "true"' <<<"$nic" || missing+=(ipv6_filtering)
+      if ((${#missing[@]} == 0)); then
+        ok "container {{ app }} is fenced in (internet only, no LAN, no other apps)"
       else
-        bad "container {{ app }} isn't isolated from other apps" "ask Thomas: the network isolation is missing (security.port_isolation)"
+        bad "container {{ app }} is missing network rules: ${missing[*]}" "ask Thomas (or file an issue): its network rules (security.*) aren't all on"
       fi
     fi
     if origin="$(git remote get-url origin 2>/dev/null)"; then ok "git origin: $origin"; else

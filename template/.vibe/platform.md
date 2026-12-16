@@ -62,6 +62,11 @@ can't make one from it; the new repo stays empty.) Then:
   container answers HTTP on **port 8080**. There's nothing else to set up:
   no DNS, no proxy config, no certificates.
 - Only reachable at home or over the household's Tailscale. Not public.
+- The container can reach the **internet** (packages, APIs) but **nothing on
+  the home network or the tailnet** (not the NAS, not other household
+  services, not other vibe apps, not `*.iiad.cc` URLs), so a bad package
+  can't get further than the app. If the app needs something at home, file
+  an issue (see "Reporting a problem with the platform").
 - Persistent data goes in **`/data`**, a separate volume that survives
   redeploys and even deleting the container. It's snapshotted daily (kept
   two weeks, for undoing a mistake: `just snapshot` / ask Thomas), and backed
