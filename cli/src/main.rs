@@ -93,6 +93,10 @@ enum Secrets {
 }
 
 fn main() -> ExitCode {
+    // Die quietly when the reader goes away (`vibe-at-home logs | head`),
+    // like other command-line tools, instead of panicking.
+    // SAFETY: setting a signal to its default action, before any threads.
+    unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
     let cli = Cli::parse();
     let result = match cli.command {
         Cmd::Doctor => doctor::doctor().map(|ok| if ok { 0 } else { 1 }),

@@ -1753,6 +1753,7 @@ dependencies = [
  "dirs",
  "flate2",
  "ignore",
+ "libc",
  "reqwest",
  "rustls",
  "serde",
