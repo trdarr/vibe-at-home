@@ -1,4 +1,4 @@
-# Supply-chain rules (see .vibe/platform.md, "Packages"). Don't loosen them.
+# Supply-chain rules (see .vibe-at-home/platform.md, "Packages"). Don't loosen them.
 # Only install versions that have been public for at least 7 days: most
 # malicious releases are caught and pulled within that time.
 minimumReleaseAge: 10080
