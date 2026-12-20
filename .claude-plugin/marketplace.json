@@ -1,0 +1,11 @@
+{
+  "name": "vibe-at-home",
+  "owner": { "name": "trdarr", "url": "https://github.com/trdarr" },
+  "plugins": [
+    {
+      "name": "vibe-at-home-pro",
+      "source": "./plugins/vibe-at-home-pro",
+      "description": "Deploy an existing repo (any stack) to vibe at home, or start a new project there, asking the technical decisions"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "vibe-at-home-pro",
+  "description": "Deploy an existing repo (any stack) to vibe at home, or start a new project there, asking the technical decisions",
+  "author": { "name": "trdarr" },
+  "homepage": "https://vibe.iiad.cc",
+  "repository": "https://github.com/trdarr/vibe-at-home",
+  "license": "CC0-1.0"
+}
