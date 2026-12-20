@@ -21,7 +21,8 @@ formula = "vibe-at-home"
 install-path = "CARGO_HOME"
 # Whether to install an updater program
 install-updater = false
-# The release workflow has one edit by hand: the Homebrew job pushes with
-# the workflow's own token, because the tap is this repo. Regenerating with
+# The release workflow has one edit by hand: the Homebrew job checks out
+# main and pushes with the workflow's own token, because the tap is this
+# repo. Regenerating with
 # `dist generate` drops it; put it back.
 allow-dirty = ["ci"]

@@ -296,7 +296,10 @@ jobs:
           repository: "trdarr/vibe-at-home"
           # vibe-at-home: the tap is this repo, so the workflow's own token
           # (contents: write) can push the formula; no extra secret needed.
+          # And check out main, not the release tag (checkout's default for
+          # the repo that triggered the run), so there's a branch to push.
           # Edited by hand (allow-dirty = ["ci"] in dist-workspace.toml).
+          ref: main
           token: ${{ secrets.HOMEBREW_TAP_TOKEN || secrets.GITHUB_TOKEN }}
       # So we have access to the formula
       - name: Fetch homebrew formulae
