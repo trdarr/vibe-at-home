@@ -1,14 +1,5 @@
-# This app's recipes. `just` lists them all; the platform's (deploy, logs,
-# doctor, …) come from .vibe/vibe.just.
-
-import '.vibe/vibe.just'
-
-# The app's name: the container's name and https://<app>.vibe.iiad.cc.
-# Lowercase letters, digits and dashes. Agree on it before the first deploy.
-app := "change-me"
-
-# Size of the /data volume (it can be grown later, not shrunk).
-data_size := "5GiB"
+# This app's own recipes (`just` lists them). The platform's commands
+# (deploy, logs, doctor, …) are `vibe-at-home <command>`.
 
 [private]
 default:

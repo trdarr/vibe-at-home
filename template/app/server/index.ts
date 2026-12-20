@@ -16,7 +16,7 @@ const port = Number(process.env.PORT ?? 8080);
 
 const app = new OpenAPIHono<{ Variables: { user: User } }>();
 
-// Required of every app, and reachable without a login (just deploy checks it).
+// Required of every app, and reachable without a login (vibe-at-home deploy checks it).
 const health = createRoute({
   method: "get",
   path: "/api/health",

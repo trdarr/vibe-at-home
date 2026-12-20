@@ -1,0 +1,8 @@
+# This app on the vibe at home platform (read by the vibe-at-home command).
+
+# The app's name: the container's name and https://<name>.vibe.iiad.cc.
+# Lowercase letters, digits and dashes. Agree on it before the first deploy.
+name = "change-me"
+
+# Size of the /data volume (it can be grown later, not shrunk).
+data_size = "5GiB"

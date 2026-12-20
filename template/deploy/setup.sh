@@ -1,6 +1,6 @@
 #!/bin/bash
-# The app's part of the container setup. Runs as root on every `just deploy`,
-# after the code is copied to /srv/app and the platform's .vibe/setup.sh has
+# The app's part of the container setup. Runs as root on every deploy,
+# after the code is copied to /srv/app and the platform's setup has
 # run (system updates, the `app` user, pnpm). Must be safe to run again.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive CI=true

@@ -1,7 +1,7 @@
-# The vibe platform
+# The vibe at home platform
 
 You're building a web app for a household and deploying it on the homelab's
-**vibe** platform. This file is the platform's part of your instructions; the
+**vibe at home** platform. This file is the platform's part of your instructions; the
 repo's `AGENTS.md` has notes about this particular app.
 
 ## Who you're working with
@@ -21,17 +21,20 @@ They won't read the code: you're responsible for it being sound.
 
 ## Every session
 
-1. `just doctor`. It checks the Mac's tools, GitHub, the age key, the
-   connection to the homelab, the platform version, the Node version and the
-   package rules, and says how to fix what's wrong. Fix what it reports, walk
+1. `vibe-at-home doctor` (if the command is missing:
+   `brew tap trdarr/vibe-at-home https://github.com/trdarr/vibe-at-home`,
+   `brew trust --formula trdarr/vibe-at-home/vibe-at-home`, then
+   `brew install vibe-at-home`). It checks the Mac's tools, GitHub, the age key,
+   the connection to the homelab, the platform version, the Node version and
+   the package rules, and says how to fix what's wrong. Fix what it reports, walk
    them through anything that needs them, and run it again until it passes.
    Don't work around a failed check.
 2. If it says the platform files are out of date or have no revision yet:
-   `just vibe-update`. It replaces `.vibe/` and prints what changed in the
-   platform since the last update; make any app changes those notes ask for,
-   then commit everything (including `.vibe/REVISION`).
-3. If `app` in the `justfile` is still `change-me`, agree on a name with them
-   (see "The app's name").
+   `vibe-at-home update`. It replaces `.vibe-at-home/` and prints what changed
+   in the platform since the last update; make any app changes those notes
+   ask for, then commit everything (including `.vibe-at-home/REVISION`).
+3. If `name` in `vibe-at-home.toml` is still `change-me`, agree on a name with
+   them (see "The app's name").
 
 ## Starting a new app
 
@@ -41,17 +44,16 @@ app usually share it. From the folder that should contain the app's folder:
 
 ```bash
 gh repo create <name> --private --hash-algorithm sha256 --clone
+vibe-at-home new <name> --dir <name>
 cd <name>
-gh api repos/trdarr/vibe-template/tarball/main | tar -xz --strip-components=1
-just vibe-update
 ```
 
-(Not `gh repo create --template`: the template is a SHA-256 repo, and gh
-can't make one from it; the new repo stays empty.) Then:
-- set `app` at the top of the `justfile`;
-- put their age public key in `.sops.yaml` (`just doctor` shows how);
+`vibe-at-home new` fills the empty repo with the template and sets the name
+in `vibe-at-home.toml`. Then:
+- put their age public key in `.sops.yaml` (`vibe-at-home doctor` shows how);
 - replace `README.md` with a few lines about this app;
-- commit everything ("Start from vibe-template") and `git push -u origin main`.
+- commit everything ("Start from the vibe at home template") and
+  `git push -u origin main`.
 
 ## The platform
 
@@ -69,10 +71,10 @@ can't make one from it; the new repo stays empty.) Then:
   an issue (see "Reporting a problem with the platform").
 - Persistent data goes in **`/data`**, a separate volume that survives
   redeploys and even deleting the container. It's snapshotted daily (kept
-  two weeks, for undoing a mistake: `just snapshot` / ask Thomas), and backed
+  two weeks, for undoing a mistake: `vibe-at-home snapshot` / ask Thomas), and backed
   up every night to the NAS and off-site (kept up to a year; only Thomas can
   restore those). Everything else in the container is rebuilt by
-  `just deploy`.
+  `vibe-at-home deploy`.
 - Defaults per app: 1 CPU, 1 GB RAM, 10 GB disk, 5 GB for `/data`. The whole
   project has 4 CPUs, 8 GB and 10 apps, shared with their other apps.
 - No Docker. Extra Debian packages go in `deploy/setup.sh`.
@@ -82,13 +84,14 @@ can't make one from it; the new repo stays empty.) Then:
 
 | Path | What | Whose |
 |---|---|---|
-| `.vibe/` | the platform: these instructions, the deploy recipes, the container's base setup, and `REVISION` (the template commit they came from) | the platform's: never edit, `just vibe-update` replaces it |
+| `.vibe-at-home/` | the platform: these instructions, and `REVISION` (the platform commit they came from) | the platform's: never edit, `vibe-at-home update` replaces it |
+| `vibe-at-home.toml` | the app's name and `/data` size | the app's |
 | `AGENTS.md` | notes about this app for the next session | the app's: keep it current |
-| `justfile` | the app's name, `/data` size, and app recipes (`dev`, `check`); imports `.vibe/vibe.just` | the app's |
-| `app/` | the code. `just deploy` copies it to `/srv/app` in the container (without `node_modules`, `dist`, `.data`) | the app's |
+| `justfile` | the app's own recipes (`dev`, `check`) | the app's |
+| `app/` | the code. `vibe-at-home deploy` copies it to `/srv/app` in the container (without `node_modules`, `dist`, `.data`, or anything `.gitignore` leaves out) | the app's |
 | `deploy/setup.sh` | runs as root in the container on every deploy, after the platform's setup: extra packages, install, build, restart | the app's |
 | `deploy/app.service` | the systemd service that runs the app as user `app` | the app's |
-| `secrets.enc.yaml` | encrypted secrets (sops), safe to commit. Created on the first `just secrets` | the app's |
+| `secrets.enc.yaml` | encrypted secrets (sops), safe to commit. Created on the first `vibe-at-home secrets edit` | the app's |
 
 ## The app contract
 
@@ -99,8 +102,8 @@ can't make one from it; the new repo stays empty.) Then:
   `/data`; `just dev` uses 8787 and `app/.data`). Keep all data under
   `DATA_DIR`.
 - Secrets arrive as environment variables (see "Secrets").
-- Answer `GET /api/health` with HTTP 200 and `{"ok": true}`. `just deploy`
-  checks it, so it only says "Live" once the server has really started. Every
+- Answer `GET /api/health` with HTTP 200 and `{"ok": true}`.
+  `vibe-at-home deploy` checks it, so it only says "Live" once the server has really started. Every
   app has it, even one with no other API.
 - If the app has an API, it's described at `/api/openapi.json` (see "The API").
 - Don't build logins: the user arrives in `X-Vibe-*` headers (see "Users and
@@ -130,7 +133,7 @@ something else or the app truly needs it.
   truly needs them; if it does, run them in the same container.
 - **Node:** pinned in `app/package.json` under `devEngines.runtime` to an LTS
   release line (e.g. `"26.x"`). pnpm downloads that exact Node, on the Mac
-  and in the container, and records it in the lockfile. `just doctor` warns
+  and in the container, and records it in the lockfile. `vibe-at-home doctor` warns
   when the line is about to lose support; then move to the newest LTS line
   and run `pnpm install`.
 - **pnpm:** pinned under `packageManager` in `app/package.json`. Use pnpm for
@@ -163,7 +166,7 @@ don't invent endpoints to fill the spec, and keep `/api/health` declared with
 ## Packages
 
 Nobody reviews the packages this app uses, so the rules do it. They're in
-`app/pnpm-workspace.yaml`, and `just doctor` checks they're still on.
+`app/pnpm-workspace.yaml`, and `vibe-at-home doctor` checks they're still on.
 - **Only install versions that are at least 7 days old**
   (`minimumReleaseAge: 10080`). Most malicious releases are caught and pulled
   within days. If pnpm says a version is too new, use the newest one that's
@@ -185,17 +188,19 @@ Nobody reviews the packages this app uses, so the rules do it. They're in
 ## Workflow
 
 - Change the code, check it locally (`just dev`, `just check`), then
-  `just deploy`. It creates the container and volume the first time, copies
+  `vibe-at-home deploy`. It creates the container and volume the first time, copies
   the code, installs the secrets, runs the platform's setup and
   `deploy/setup.sh` (install, build, restart), then checks the URL. Read its
   output.
 - After it works, show them the link and **commit and push** with a short
   message saying what changed. The repo on GitHub is their backup of the
   code. Never commit unencrypted secrets.
-- To look around: `just status`, `just logs`, `just exec <command>` (runs one
-  command in the container, e.g. `just exec ls -la /data`).
-- Before a risky change to stored data (a migration, say): `just snapshot`.
-  `just pull-data` copies `/data` to their Mac.
+- To look around: `vibe-at-home status`, `vibe-at-home logs`,
+  `vibe-at-home exec -- <command>` (runs one command in the container, e.g.
+  `vibe-at-home exec -- ls -la /data`).
+- Before a risky change to stored data (a migration, say):
+  `vibe-at-home snapshot`. `vibe-at-home pull-data` copies `/data` to their
+  Mac.
 
 ## Users and logins
 
@@ -239,14 +244,15 @@ and is allowed to use the app, then passes them on in headers:
 
 API keys, passwords and the like go in `secrets.enc.yaml`, encrypted with
 sops and age. It's safe to commit; only their age key can open it.
-- **They** add or change values: tell them to run `just secrets`, which opens
+- **They** add or change values: tell them to run `vibe-at-home secrets edit`,
+  which opens
   the file decrypted in an editor and encrypts it again on save. Tell them
   the key name to use. Keys are flat, UPPER_CASE, one per line:
   `BANK_API_KEY: abc123`.
 - **Never read, print or echo a secret value**, and never put one in code, in
   a command line you show them, or in git unencrypted. To see which keys
-  exist: `just secret-keys`.
-- `just deploy` writes them to `/etc/app.env` in the container (only root can
+  exist: `vibe-at-home secrets list`.
+- `vibe-at-home deploy` writes them to `/etc/app.env` in the container (only root can
   read it), and the service passes them to the app as environment variables.
   For `just dev`, ask them before decrypting anything onto the Mac.
 - The age key (`~/Library/Application Support/sops/age/keys.txt`) is the only
@@ -254,25 +260,26 @@ sops and age. It's safe to commit; only their age key can open it.
 
 ## The app's name
 
-`app` at the top of the `justfile`. It's the container's name and the URL:
+`name` in `vibe-at-home.toml`. It's the container's name and the URL:
 `https://<app>.vibe.iiad.cc`. Lowercase letters, digits and dashes, short.
 Agree on it with them before the first deploy: renaming later means a new
 container (and moving `/data`). Taken: `hello` (the vibe landing page),
-`auth` (the login page), `vibe-router`, `vibe-auth`. `just deploy` refuses to touch a container that belongs to a
-different repo.
+`auth` (the login page), `vibe-router`, `vibe-auth`. `vibe-at-home deploy`
+refuses to touch a container that belongs to a different repo.
 
 ## Rules
 
-- **Ask before anything destructive**: `just destroy` (deletes the container),
-  `just destroy-data` (deletes `/data` and its snapshots, cannot be undone),
+- **Ask before anything destructive**: `vibe-at-home destroy` (deletes the
+  container), `vibe-at-home destroy-data` (deletes `/data` and its snapshots,
+  cannot be undone; both need `--yes` once they've agreed),
   deleting or overwriting data in `/data`, rewriting git history.
-- Only use the recipes, and plain `incus` commands only for this app's own
+- Use `vibe-at-home`, and plain `incus` commands only for this app's own
   container and volume in project `vibe`. Don't touch other apps, even if
   you can see them.
 - Append `< /dev/null` to every `incus` command you type yourself (unless
   you're piping something into it): without a terminal, some incus commands
   wait for input forever.
-- `incus`, `gh`, `pnpm`, `curl` and `git push` need the network (on the home
+- `vibe-at-home`, `incus`, `gh`, `pnpm`, `curl` and `git push` need the network (on the home
   network or Tailscale for the homelab). If your sandbox blocks network
   access, ask them to allow it for this project.
 - Don't guess about the platform. If something here doesn't match what you
@@ -283,11 +290,11 @@ different repo.
 
 | Symptom | Likely cause |
 |---|---|
-| `vibe: nothing answers at <app>.incus:8080 (... no such host)` | the container doesn't exist or isn't running: `just status` |
-| `vibe: nothing answers ... connection refused` | the app isn't running or listening on 8080 on all addresses: `just logs` |
-| `just deploy` hangs on "waiting for the container" | first boot, no network yet; wait a minute, then `just status` |
-| `Permission denied` / `not authorized` from incus | the certificate isn't set up right: run `just doctor`, then ask Thomas |
-| `Project isn't allowed to use this cluster member` | a command without `--project vibe` or with the wrong target; use the recipes |
+| `vibe: nothing answers at <app>.incus:8080 (... no such host)` | the container doesn't exist or isn't running: `vibe-at-home status` |
+| `vibe: nothing answers ... connection refused` | the app isn't running or listening on 8080 on all addresses: `vibe-at-home logs` |
+| `vibe-at-home deploy` hangs on "waiting for the container" | first boot, no network yet; wait a minute, then `vibe-at-home status` |
+| `Permission denied` / `not authorized` from incus | the certificate isn't set up right: run `vibe-at-home doctor`, then ask Thomas |
+| `Project isn't allowed to use this cluster member` | a command without `--project vibe` or with the wrong target; use `vibe-at-home` |
 | pnpm: a version doesn't meet `minimumReleaseAge` | it's less than 7 days old: use an older version |
 | pnpm: `ERR_PNPM_IGNORED_BUILDS` | a package wants to run an install script: see "Packages" |
 | `sops`: `no identity matched any of the recipients` | the age key on this Mac isn't the one in `.sops.yaml` |
@@ -295,27 +302,30 @@ different repo.
 
 ## Reporting a problem with the platform
 
-When the platform itself is in the way (a recipe fails in a way you can't
-fix from this repo, `just doctor` asks for Thomas, these instructions are
-wrong or missing something, or the app needs something the platform
-doesn't offer), file an issue on the template, so Thomas can fix it for
-every app. Don't work around the platform in ways that weaken it (turning
+When the platform itself is in the way (a `vibe-at-home` command fails in a
+way you can't fix from this repo, `vibe-at-home doctor` asks for Thomas,
+these instructions are wrong or missing something, or the app needs
+something the platform doesn't offer), file an issue on the platform repo,
+`trdarr/vibe-at-home`, so Thomas can fix it for every app. Don't work around the platform in ways that weaken it (turning
 off isolation, the package rules, the login).
 
-1. Check it's not the app: `just doctor`, `just logs`, the table above.
+1. Check it's not the app: `vibe-at-home doctor`, `vibe-at-home logs`, the
+   table above.
 2. Check it isn't already reported:
-   `gh issue list --repo trdarr/vibe-template --state all --search "<words>"`.
+   `gh issue list --repo trdarr/vibe-at-home --state all --search "<words>"`.
    If it is, add a comment with what's new instead.
 3. Tell them what you're reporting, in a sentence, before you send it.
 4. File it:
    ```
-   gh issue create --repo trdarr/vibe-template --label bug --title "<what's wrong, short>" --body-file <file>
+   gh issue create --repo trdarr/vibe-at-home --label bug --title "<what's wrong, short>" --body-file <file>
    ```
    (`--label enhancement` for something the platform should offer.) In the
-   body: the app (`app` in the justfile, its repo), what you were doing, the
-   exact command and its output (trimmed), `just doctor`'s output, what you
-   already tried, and `.vibe/REVISION`. **Never secrets**: no values from
-   `secrets.enc.yaml`, `/etc/app.env` or `just secrets`, no tokens or keys.
+   body: the app (`name` in `vibe-at-home.toml`, its repo), what you were
+   doing, the exact command and its output (trimmed), `vibe-at-home doctor`'s
+   output, `vibe-at-home --version`, what you already tried, and
+   `.vibe-at-home/REVISION`. **Never secrets**: no values from
+   `secrets.enc.yaml`, `/etc/app.env` or `vibe-at-home secrets edit`, no
+   tokens or keys.
 5. Give them the issue's link, and carry on with whatever doesn't depend on
-   it. Once it's fixed, the fix arrives through `just vibe-update` (its
+   it. Once it's fixed, the fix arrives through `vibe-at-home update` (its
    changelog names the issue).

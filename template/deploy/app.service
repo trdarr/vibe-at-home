@@ -9,7 +9,7 @@ User=app
 Group=app
 WorkingDirectory=/srv/app
 Environment=NODE_ENV=production PORT=8080 DATA_DIR=/data
-# The secrets from secrets.enc.yaml (written by `just deploy`, root-only).
+# The secrets from secrets.enc.yaml (written by `vibe-at-home deploy`, root-only).
 EnvironmentFile=-/etc/app.env
 # The Node version pinned in package.json, installed by pnpm.
 ExecStart=/srv/app/node_modules/.bin/node server/index.ts
