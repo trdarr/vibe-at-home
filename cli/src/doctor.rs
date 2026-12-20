@@ -177,7 +177,7 @@ fn home_skill(r: &Report) {
 }
 
 fn platform_revision(r: &mut Report, root: &Path) {
-    if root.join(OLD_PLATFORM_DIR).is_dir() && !root.join(PLATFORM_DIR).is_dir() {
+    if app::has_old_platform(root) {
         r.bad(
             &format!("the platform files are still in {OLD_PLATFORM_DIR}/ (from before vibe at home)"),
             "run vibe-at-home update, read what it says changed, then commit",

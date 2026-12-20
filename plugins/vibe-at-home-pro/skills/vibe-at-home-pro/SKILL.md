@@ -103,7 +103,10 @@ health = "/healthz"       # must answer 2xx; without it, any HTTP answer on 8080
 Prefer configuring through `start` (flags, environment) to changing code.
 Code changes Thomas has to agree to, one by one:
 - It listens on a fixed port or on localhost only: make it read `PORT` and
-  listen on all addresses.
+  listen on all addresses. Usually a flag or variable is enough. Use
+  `0.0.0.0`, not `::`, for Python's asyncio servers (uvicorn, hypercorn):
+  asyncio makes `::` IPv6-only, and the router comes over IPv4 (deploy's
+  check catches it: "nothing answers").
 - It writes next to its code or to a fixed path: make it write under
   `DATA_DIR`.
 - It has its own login: keep it, or trust the `X-Vibe-*` headers instead

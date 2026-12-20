@@ -32,6 +32,12 @@ pub const SKILL_LINKS: &[&str] = &[".agents/skills/vibe-at-home", ".claude/skill
 /// Where it was before the rename.
 pub const OLD_PLATFORM_DIR: &str = ".vibe";
 
+/// The template's platform folder from before the rename, recognized by its
+/// vibe.just: other tools use .vibe/ too (Mistral's vibe agent).
+pub fn has_old_platform(root: &Path) -> bool {
+    root.join(OLD_PLATFORM_DIR).join("vibe.just").is_file() && !root.join(PLATFORM_DIR).exists()
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {

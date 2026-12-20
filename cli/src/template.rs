@@ -73,7 +73,7 @@ pub fn update() -> Result<()> {
     if root.join("template").join(PLATFORM_DIR).is_dir() {
         bail!("This is the platform repo itself: nothing to update.");
     }
-    let migrating = root.join(OLD_PLATFORM_DIR).is_dir() && !root.join(PLATFORM_DIR).exists();
+    let migrating = app::has_old_platform(&root);
     if !migrating && !root.join(CONFIG_FILE).is_file() {
         bail!("{} isn't an app repo (no {CONFIG_FILE})", root.display());
     }
