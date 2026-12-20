@@ -16,16 +16,22 @@ struct Report {
     failed: bool,
 }
 
+/// A mark, in color on a terminal (agents read plain text).
+fn mark(color: u8, symbol: &str) -> String {
+    use std::io::IsTerminal;
+    if std::io::stdout().is_terminal() { format!("\x1b[{color}m{symbol}\x1b[0m") } else { symbol.to_string() }
+}
+
 impl Report {
     fn ok(&self, msg: &str) {
-        println!("  \x1b[32m✓\x1b[0m {msg}");
+        println!("  {} {msg}", mark(32, "✓"));
     }
     fn bad(&mut self, msg: &str, fix: &str) {
-        println!("  \x1b[31m✗\x1b[0m {msg}\n      → {fix}");
+        println!("  {} {msg}\n      → {fix}", mark(31, "✗"));
         self.failed = true;
     }
     fn warn(&self, msg: &str, fix: &str) {
-        println!("  \x1b[33m!\x1b[0m {msg}\n      → {fix}");
+        println!("  {} {msg}\n      → {fix}", mark(33, "!"));
     }
 }
 

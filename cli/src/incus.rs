@@ -267,23 +267,20 @@ impl Client {
             }))
         })?)?;
         let operation = resp.operation;
-        // The log files are only named once the operation is done, so the
-        // output while it runs comes from the files under their known names.
-        let mut seen = [0usize; 2];
+        // Incus names the output files after the operation, so they can be
+        // read while the command runs (cmd/incusd/instance_exec.go).
+        let id = operation.rsplit('/').next().unwrap_or_default().to_string();
+        let paths = ["stdout", "stderr"].map(|s| format!("/1.0/instances/{name}/logs/exec-output/exec_{id}.{s}"));
         let mut buf: [Vec<u8>; 2] = [Vec::new(), Vec::new()];
         let op = loop {
             let op = self.wait_for(&operation, 1)?;
             let done = !matches!(op["status"].as_str(), Some("Running") | Some("Pending"));
-            if let Some(output) = op["metadata"]["output"].as_object() {
-                for (i, stream) in ["1", "2"].iter().enumerate() {
-                    if let Some(path) = output.get(*stream).and_then(|p| p.as_str()) {
-                        let data = self.read_raw(path).unwrap_or_default();
-                        if data.len() > seen[i] {
-                            progress(i as u8 + 1, &data[seen[i]..]);
-                            seen[i] = data.len();
-                        }
-                        buf[i] = data;
-                    }
+            for (i, path) in paths.iter().enumerate() {
+                if let Ok(data) = self.read_raw(path)
+                    && data.len() > buf[i].len()
+                {
+                    progress(i as u8 + 1, &data[buf[i].len()..]);
+                    buf[i] = data;
                 }
             }
             if done {
@@ -294,10 +291,8 @@ impl Client {
             bail!("{}", op["err"].as_str().unwrap_or("running the command failed"));
         }
         // Leave no output files behind in the instance's logs.
-        if let Some(output) = op["metadata"]["output"].as_object() {
-            for path in output.values().filter_map(|p| p.as_str()) {
-                let _ = self.call(Method::DELETE, path, None);
-            }
+        for path in &paths {
+            let _ = self.call(Method::DELETE, path, None);
         }
         let [stdout, stderr] = buf;
         Ok(Output { code: op["metadata"]["return"].as_i64().unwrap_or(-1), stdout, stderr })

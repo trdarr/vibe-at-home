@@ -1,0 +1,27 @@
+[workspace]
+members = ["cargo:cli"]
+
+# Config for 'dist'
+[dist]
+# The preferred dist version to use in CI (Cargo.toml SemVer syntax)
+cargo-dist-version = "0.34.0"
+# CI backends to support
+ci = "github"
+# The installers to generate for each app
+installers = ["homebrew"]
+# Target platforms to build apps for (Rust target-triple syntax)
+targets = ["aarch64-apple-darwin"]
+# A GitHub repo to push Homebrew formulas to
+tap = "trdarr/vibe-at-home"
+# Publish jobs to run in CI
+publish-jobs = ["homebrew"]
+# Customize the Homebrew formula name
+formula = "vibe-at-home"
+# Path that installers should place binaries in
+install-path = "CARGO_HOME"
+# Whether to install an updater program
+install-updater = false
+# The release workflow has one edit by hand: the Homebrew job pushes with
+# the workflow's own token, because the tap is this repo. Regenerating with
+# `dist generate` drops it; put it back.
+allow-dirty = ["ci"]

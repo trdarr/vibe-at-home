@@ -104,7 +104,7 @@ pub fn deploy(app: &App) -> Result<()> {
     let health = format!("{}/api/health", app.url());
     step(&format!("checking {health}"));
     let mut last = String::new();
-    for _ in 0..30 {
+    for _ in 0..60 {
         match web().get(&health).timeout(Duration::from_secs(5)).send() {
             Ok(r) if r.status() == 200 => {
                 println!("Live: {}", app.url());
@@ -113,7 +113,7 @@ pub fn deploy(app: &App) -> Result<()> {
             Ok(r) => last = format!("HTTP {}", r.status().as_u16()),
             Err(e) => last = e.without_url().to_string(),
         }
-        std::thread::sleep(Duration::from_secs(2));
+        std::thread::sleep(Duration::from_secs(1));
     }
     eprintln!("{health} doesn't answer 200 (last: {last}). Recent logs:");
     let out = incus.exec(name, &["journalctl", "-u", "app", "-n", "30", "--no-pager"])?;
@@ -203,10 +203,14 @@ fn sh(incus: &Client, name: &str, script: &str) -> Result<()> {
     Ok(())
 }
 
-/// Run a command, showing its output as it comes.
+/// Run a command, showing its output as it comes. Its stderr goes into
+/// stdout, so the lines stay in order.
 fn stream(incus: &Client, name: &str, command: &[&str]) -> Result<()> {
-    let out = incus.exec_with(name, command, |fd, data| {
-        let _ = if fd == 1 { std::io::stdout().write_all(data) } else { std::io::stderr().write_all(data) };
+    let mut args = vec!["sh", "-c", "exec \"$@\" 2>&1", "sh"];
+    args.extend_from_slice(command);
+    let out = incus.exec_with(name, &args, |_, data| {
+        let mut stdout = std::io::stdout();
+        let _ = stdout.write_all(data).and_then(|_| stdout.flush());
     })?;
     if out.code != 0 {
         bail!("{} failed (exit code {})", command.join(" "), out.code);
@@ -271,8 +275,10 @@ pub fn shell(app: &App) -> Result<()> {
     incus_cli(app, &["bash"], true)
 }
 
-/// Hand off to `incus exec` (for a terminal or live output).
+/// Hand off to `incus exec` (for a terminal or live output): this process
+/// becomes incus, so Ctrl-C and signals reach it directly.
 fn incus_cli(app: &App, command: &[&str], interactive: bool) -> Result<()> {
+    use std::os::unix::process::CommandExt;
     let target = format!("{REMOTE}:{}", app.name());
     let mut cmd = Command::new("incus");
     cmd.args(["exec", "--project", PROJECT, &target, "--"]).args(command);
@@ -280,11 +286,8 @@ fn incus_cli(app: &App, command: &[&str], interactive: bool) -> Result<()> {
         // Without a terminal, incus can wait for input forever.
         cmd.stdin(Stdio::null());
     }
-    let status = cmd.status().context("can't run incus (brew install incus)")?;
-    if !status.success() && status.code() != Some(130) {
-        bail!("incus exec failed ({status})");
-    }
-    Ok(())
+    let err = cmd.exec();
+    Err(err).context("can't run incus (brew install incus)")
 }
 
 pub fn snapshot(app: &App, name: Option<String>) -> Result<()> {

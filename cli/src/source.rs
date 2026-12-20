@@ -187,6 +187,8 @@ pub fn format_entry(e: &Entry) -> String {
         .lines()
         .filter(|l| !l.starts_with("Co-Authored-By:") && !l.starts_with("Signed-off-by:"))
         .collect();
-    let body = body.join("\n").trim_end().replace('\n', "\n    ");
+    let body: Vec<String> = body.join("\n").trim_end().lines().map(|l| if l.is_empty() { String::new() } else { format!("    {l}") }).collect();
+    let body = body.join("\n");
+    let body = body.trim_start();
     format!("- {} {}", &e.sha[..10.min(e.sha.len())], body)
 }

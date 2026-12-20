@@ -108,7 +108,13 @@ pub fn update() -> Result<()> {
         return Ok(());
     }
     println!("Platform files updated: {} → {}", if old.is_empty() { "vibe-template" } else { short(&old) }, short(&latest));
-    let status = git(&root, &["status", "--short", "--", PLATFORM_DIR, OLD_PLATFORM_DIR, CONFIG_FILE, "justfile"])?;
+    let status = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&root)
+        .args(["status", "--short", "--", PLATFORM_DIR, OLD_PLATFORM_DIR, CONFIG_FILE, "justfile"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
+        .unwrap_or_default();
     if !status.is_empty() {
         println!("{status}");
     }
