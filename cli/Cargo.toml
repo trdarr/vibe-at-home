@@ -1,0 +1,22 @@
+[package]
+name = "vibe-at-home"
+version = "0.1.0"
+description = "Deploy vibe-coded apps to the homelab"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage = "https://vibe.iiad.cc"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4.6", features = ["derive"] }
+dirs = "7"
+flate2 = "1"
+ignore = "0.4"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde-saphyr = "3"
+serde_json = "1"
+tar = "0.4"
+toml = "1"

@@ -1,10 +1,7 @@
 #!/bin/bash
-# The platform's part of the container setup. Runs as root on every
-# `just deploy`, before the app's own deploy/setup.sh. Safe to run again.
-#
-# Owned by the platform (vibe-template's .vibe/): don't edit it in an app
-# repo, `just vibe-update` replaces it. App-specific setup goes in
-# deploy/setup.sh.
+# The platform's part of the container setup. Built into vibe-at-home, which
+# runs it as root on every deploy, before the app's own deploy/setup.sh.
+# Safe to run again. App-specific setup goes in the app's deploy/setup.sh.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
