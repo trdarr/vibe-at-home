@@ -31,6 +31,8 @@ pub struct File {
     pub path: PathBuf,
     pub mode: u32,
     pub data: Vec<u8>,
+    /// A symlink's target (then `data` is empty).
+    pub link: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -132,9 +134,11 @@ impl Source {
         let mut tar = tar::Archive::new(archive.as_slice());
         for entry in tar.entries()? {
             let mut entry = entry?;
-            if !entry.header().entry_type().is_file() {
+            let kind = entry.header().entry_type();
+            if !kind.is_file() && !kind.is_symlink() {
                 continue;
             }
+            let link = if kind.is_symlink() { entry.link_name()?.map(|l| l.into_owned()) } else { None };
             let path = entry.path()?.into_owned();
             let mut parts = path.components().skip(skip);
             if parts.next().map(|c| c.as_os_str()) != Some("template".as_ref()) {
@@ -144,7 +148,7 @@ impl Source {
             let mode = entry.header().mode()?;
             let mut data = Vec::new();
             entry.read_to_end(&mut data)?;
-            files.push(File { path: rel, mode, data });
+            files.push(File { path: rel, mode, data, link });
         }
         if files.is_empty() {
             bail!("no template/ in {} at {at}", self.describe());
@@ -167,12 +171,22 @@ fn gh_commits(query: &str) -> Result<Vec<GhCommit>> {
     Ok(commits)
 }
 
-/// Write template files under `dest`, keeping the executable bit.
+/// Write template files under `dest`, keeping the executable bit and symlinks.
 pub fn write_files(files: &[File], dest: &Path, filter: impl Fn(&Path) -> bool) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     for f in files.iter().filter(|f| filter(&f.path)) {
         let path = dest.join(&f.path);
         std::fs::create_dir_all(path.parent().unwrap())?;
+        if let Some(target) = &f.link {
+            // Replace whatever is there (a link, a file, a copied folder).
+            match std::fs::symlink_metadata(&path) {
+                Ok(m) if m.is_dir() => std::fs::remove_dir_all(&path)?,
+                Ok(_) => std::fs::remove_file(&path)?,
+                Err(_) => {}
+            }
+            std::os::unix::fs::symlink(target, &path).with_context(|| format!("can't link {}", path.display()))?;
+            continue;
+        }
         std::fs::write(&path, &f.data).with_context(|| format!("can't write {}", path.display()))?;
         let mode = if f.mode & 0o111 != 0 { 0o755 } else { 0o644 };
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode))?;

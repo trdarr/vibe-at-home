@@ -1,0 +1,21 @@
+# The app as a systemd service, for an app described by [deploy] in
+# vibe-at-home.toml (written by vibe-at-home).
+[Unit]
+Description=vibe app
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=app
+Group=app
+WorkingDirectory=/srv/app
+Environment=PORT=8080 DATA_DIR=/data
+# The secrets from secrets.enc.yaml (written by `vibe-at-home deploy`, root-only).
+EnvironmentFile=-/etc/app.env
+# [deploy] start
+ExecStart=/bin/bash /opt/vibe/deploy/start.sh
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

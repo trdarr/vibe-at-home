@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-use crate::app::{self, CONFIG_FILE, OLD_PLATFORM_DIR, PLATFORM_DIR};
+use crate::app::{self, CONFIG_FILE, OLD_PLATFORM_DIR, PLATFORM_DIR, SKILL_LINKS};
 use crate::source::{Source, format_entry, write_files};
 use crate::util::{git, step};
 
@@ -77,6 +77,9 @@ pub fn update() -> Result<()> {
     if !migrating && !root.join(CONFIG_FILE).is_file() {
         bail!("{} isn't an app repo (no {CONFIG_FILE})", root.display());
     }
+    if !migrating && app::load(&root)?.deploy.is_some() {
+        bail!("This app is described by [deploy] in {CONFIG_FILE}, not made from the template: it has no platform files to update. The CLI itself updates with brew upgrade vibe-at-home.");
+    }
     let old = std::fs::read_to_string(root.join(PLATFORM_DIR).join("REVISION")).unwrap_or_default().trim().to_string();
 
     let source = Source::from_env();
@@ -94,7 +97,7 @@ pub fn update() -> Result<()> {
     if dir.exists() {
         std::fs::remove_dir_all(&dir)?;
     }
-    write_files(&files, &root, |p| p.starts_with(PLATFORM_DIR))?;
+    write_files(&files, &root, |p| p.starts_with(PLATFORM_DIR) || SKILL_LINKS.iter().any(|l| p == Path::new(l)))?;
     std::fs::write(dir.join("REVISION"), format!("{latest}\n"))?;
 
     if old == latest {
@@ -111,7 +114,7 @@ pub fn update() -> Result<()> {
     let status = std::process::Command::new("git")
         .arg("-C")
         .arg(&root)
-        .args(["status", "--short", "--", PLATFORM_DIR, OLD_PLATFORM_DIR, CONFIG_FILE, "justfile"])
+        .args(["status", "--short", "--", PLATFORM_DIR, OLD_PLATFORM_DIR, CONFIG_FILE, "justfile", ".agents", ".claude"])
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
         .unwrap_or_default();

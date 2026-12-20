@@ -87,16 +87,24 @@ pub fn doctor() -> Result<bool> {
         Err(_) => r.bad(&format!("can't reach https://{DOMAIN}"), "be on the home network, or turn on Tailscale"),
     }
 
+    println!("Skill");
+    home_skill(&r);
+
     let Some(app) = app else {
         println!("\nNot in an app's repo (no {CONFIG_FILE}): skipped the app's checks.");
         return finish(r);
     };
 
-    println!("Platform files");
-    platform_revision(&mut r, &app.root);
+    if app.is_template() {
+        println!("Platform files");
+        platform_revision(&mut r, &app.root);
+    }
 
-    println!("Age key (decrypts secrets.enc.yaml)");
-    age_key(&mut r, &app.root);
+    // An app outside the template has no .sops.yaml until it needs a secret.
+    if app.is_template() || app.root.join(".sops.yaml").exists() || app.root.join("secrets.enc.yaml").exists() {
+        println!("Age key (decrypts secrets.enc.yaml)");
+        age_key(&mut r, &app.root);
+    }
 
     println!("This app");
     match app::name_problem(app.name()) {
@@ -146,6 +154,26 @@ fn latest_release() -> Result<Option<String>> {
     }
     let release: Value = resp.error_for_status()?.json()?;
     Ok(release["tag_name"].as_str().map(|t| t.trim_start_matches('v').to_string()))
+}
+
+/// The skill in the home folder (~/.agents/skills, linked from
+/// ~/.claude/skills), which starts new apps. App repos carry their own copy.
+fn home_skill(r: &Report) {
+    let Some(dir) = crate::skill::home_dir() else { return };
+    let have = std::fs::read_to_string(dir.join("REVISION")).unwrap_or_default().trim().to_string();
+    if have.is_empty() {
+        r.warn("the vibe-at-home skill isn't installed in your home folder (it lets a new session start an app)", "vibe-at-home install-skill");
+        return;
+    }
+    let source = Source::from_env();
+    match source.head().and_then(|h| source.revision(&h)) {
+        Ok(latest) if latest != have => r.warn(
+            &format!("the vibe-at-home skill in your home folder is out of date ({}, latest {})", short(&have), short(&latest)),
+            "vibe-at-home install-skill",
+        ),
+        Ok(_) => r.ok(&format!("vibe-at-home skill installed ({})", dir.display())),
+        Err(_) => r.ok(&format!("vibe-at-home skill installed ({}); couldn't check for a newer one", dir.display())),
+    }
 }
 
 fn platform_revision(r: &mut Report, root: &Path) {

@@ -16,12 +16,15 @@ use crate::util::{confirm, step, web};
 /// The platform's part of the container setup, run before the app's
 /// deploy/setup.sh on every deploy.
 const CONTAINER_SETUP: &[u8] = include_bytes!("container-setup.sh");
+/// deploy/setup.sh and deploy/app.service for an app described by [deploy].
+const DEPLOY_SETUP: &[u8] = include_bytes!("deploy-setup.sh");
+const DEPLOY_SERVICE: &[u8] = include_bytes!("deploy-app.service");
 /// What deploy copies into the container. Apps' deploy/setup.sh files
 /// refer to /opt/vibe/deploy/, so it keeps the old name.
 const UPLOAD: &str = "/root/vibe-at-home-upload.tar";
 /// Local build output, dependencies and dev data stay on the Mac (as does
 /// anything .gitignore'd).
-const EXCLUDE: &[&str] = &["node_modules", "dist", ".data", ".DS_Store"];
+const EXCLUDE: &[&str] = &["node_modules", "dist", ".data", ".DS_Store", ".git"];
 
 pub fn connect() -> Result<Client> {
     Client::connect(REMOTE, PROJECT)
@@ -32,9 +35,18 @@ pub fn deploy(app: &App) -> Result<()> {
     let incus = connect()?;
     let name = app.name();
     let owner = app.owner();
-    for dir in ["app", "deploy"] {
-        if !app.root.join(dir).is_dir() {
-            bail!("no {dir}/ in {}", app.root.display());
+    match &app.config.deploy {
+        None => {
+            for dir in ["app", "deploy"] {
+                if !app.root.join(dir).is_dir() {
+                    bail!("no {dir}/ in {} (an app not shaped like the template needs [deploy] in vibe-at-home.toml)", app.root.display());
+                }
+            }
+        }
+        Some(d) => {
+            if !app.root.join(&d.source).is_dir() {
+                bail!("no folder {} in {} ([deploy] source)", d.source, app.root.display());
+            }
         }
     }
 
@@ -61,7 +73,7 @@ pub fn deploy(app: &App) -> Result<()> {
     incus.exec(name, &["cloud-init", "status", "--wait"])?;
 
     step("copying the code");
-    let tarball = pack(&app.root)?;
+    let tarball = pack(app)?;
     incus.push_file(name, UPLOAD, 0o600, tarball)?;
     // Replace /srv/app and /opt/vibe as a whole, so deleted files go too.
     sh(
@@ -97,9 +109,23 @@ pub fn deploy(app: &App) -> Result<()> {
 
     step("platform setup (system updates, pnpm)");
     stream(&incus, name, &["bash", "/opt/vibe/setup.sh"])?;
-    step("app setup (deploy/setup.sh: install, build, restart)");
+    if app.is_template() {
+        step("app setup (deploy/setup.sh: install, build, restart)");
+    } else {
+        step("app setup ([deploy] in vibe-at-home.toml: packages, build, restart)");
+    }
     stream(&incus, name, &["bash", "/opt/vibe/deploy/setup.sh"])?;
 
+    match &app.config.deploy {
+        None => wait_for_health(&incus, app),
+        Some(d) => wait_in_container(&incus, app, d.health.as_deref()),
+    }
+}
+
+/// A template app: /api/health through the router (it needs no login), so
+/// the whole path from the browser is checked.
+fn wait_for_health(incus: &Client, app: &App) -> Result<()> {
+    let name = app.name();
     // /api/health, not /: it shows the server itself started, and every app has it.
     let health = format!("{}/api/health", app.url());
     step(&format!("checking {health}"));
@@ -116,6 +142,40 @@ pub fn deploy(app: &App) -> Result<()> {
         std::thread::sleep(Duration::from_secs(1));
     }
     eprintln!("{health} doesn't answer 200 (last: {last}). Recent logs:");
+    recent_logs(incus, name)
+}
+
+/// An app described by [deploy]: its own paths need a login through the
+/// router, so ask it from inside the container, on the container's address
+/// (not localhost), which also shows it listens where the router looks.
+fn wait_in_container(incus: &Client, app: &App, health: Option<&str>) -> Result<()> {
+    let name = app.name();
+    let path = health.unwrap_or("/");
+    step(&format!("checking port 8080{path} in the container"));
+    let script = format!(
+        "addr=$(hostname -I | awk '{{print $1}}'); curl -s -o /dev/null -w '%{{http_code}}' --max-time 5 \"http://$addr:8080{path}\""
+    );
+    let mut last = String::new();
+    for _ in 0..60 {
+        let out = incus.exec(name, &["sh", "-c", &script])?;
+        let code = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let ok = match health {
+            Some(_) => code.starts_with('2'),
+            // Any answer at all: the app may want a login, or redirect.
+            None => !code.is_empty() && code != "000",
+        };
+        if ok {
+            println!("Live: {} (port 8080{path} answers HTTP {code})", app.url());
+            return Ok(());
+        }
+        last = if code.is_empty() || code == "000" { "nothing answers".into() } else { format!("HTTP {code}") };
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    eprintln!("Port 8080{path} in the container doesn't answer{} (last: {last}). Recent logs:", if health.is_some() { " 2xx" } else { "" });
+    recent_logs(incus, name)
+}
+
+fn recent_logs(incus: &Client, name: &str) -> Result<()> {
     let out = incus.exec(name, &["journalctl", "-u", "app", "-n", "30", "--no-pager"])?;
     std::io::stderr().write_all(&out.stdout)?;
     bail!("the app didn't come up")
@@ -161,9 +221,16 @@ fn create(incus: &Client, app: &App, owner: &str) -> Result<()> {
 }
 
 /// A tarball of app/, deploy/ and the platform's setup script, owned by root.
-fn pack(root: &Path) -> Result<Vec<u8>> {
+/// For an app described by [deploy], app/ is its source folder and deploy/
+/// is made from the settings.
+fn pack(app: &App) -> Result<Vec<u8>> {
+    let root = &app.root;
     let mut tar = tar::Builder::new(Vec::new());
-    for dir in ["app", "deploy"] {
+    let dirs: Vec<(&str, &str)> = match &app.config.deploy {
+        None => vec![("app", "app"), ("deploy", "deploy")],
+        Some(d) => vec![(d.source.as_str(), "app")],
+    };
+    for (dir, to) in dirs {
         let base = root.join(dir);
         let walk = ignore::WalkBuilder::new(&base)
             .hidden(false)
@@ -177,7 +244,7 @@ fn pack(root: &Path) -> Result<Vec<u8>> {
             if !ft.is_file() {
                 continue;
             }
-            let rel = entry.path().strip_prefix(root)?;
+            let rel = Path::new(to).join(entry.path().strip_prefix(&base)?);
             let meta = entry.metadata()?;
             let mut header = tar::Header::new_gnu();
             header.set_size(meta.len());
@@ -187,10 +254,23 @@ fn pack(root: &Path) -> Result<Vec<u8>> {
             tar.append_data(&mut header, rel, std::fs::File::open(entry.path())?)?;
         }
     }
-    let mut header = tar::Header::new_gnu();
-    header.set_size(CONTAINER_SETUP.len() as u64);
-    header.set_mode(0o755);
-    tar.append_data(&mut header, "setup.sh", CONTAINER_SETUP)?;
+    let mut add = |path: &str, data: &[u8]| -> Result<()> {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(data.len() as u64);
+        header.set_mode(0o755);
+        tar.append_data(&mut header, path, data)?;
+        Ok(())
+    };
+    add("setup.sh", CONTAINER_SETUP)?;
+    if let Some(d) = &app.config.deploy {
+        add("deploy/setup.sh", DEPLOY_SETUP)?;
+        add("deploy/app.service", DEPLOY_SERVICE)?;
+        add("deploy/packages", (d.packages.join("\n") + "\n").as_bytes())?;
+        if let Some(build) = &d.build {
+            add("deploy/build.sh", format!("set -euxo pipefail\ncd /srv/app\n{build}\n").as_bytes())?;
+        }
+        add("deploy/start.sh", format!("set -euo pipefail\ncd /srv/app\n{}\n", d.start).as_bytes())?;
+    }
     Ok(tar.into_inner()?)
 }
 

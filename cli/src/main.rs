@@ -4,6 +4,7 @@ mod app;
 mod deploy;
 mod doctor;
 mod incus;
+mod skill;
 mod source;
 mod template;
 mod util;
@@ -38,6 +39,8 @@ enum Cmd {
     },
     /// Bring the platform files (.vibe-at-home/) up to date, and say what changed
     Update,
+    /// Install (or update) the vibe-at-home skill in your home folder, for Codex and Claude
+    InstallSkill,
     /// Create the app if needed, copy the code and secrets, set up and build in the container, check the URL
     Deploy,
     /// Is the container running, and does the URL answer?
@@ -102,6 +105,7 @@ fn main() -> ExitCode {
         Cmd::Doctor => doctor::doctor().map(|ok| if ok { 0 } else { 1 }),
         Cmd::New { name, dir } => template::new(&name, dir).map(|_| 0),
         Cmd::Update => template::update().map(|_| 0),
+        Cmd::InstallSkill => skill::install().map(|_| 0),
         cmd => App::find().and_then(|app| run(&app, cmd)),
     };
     match result {
@@ -127,7 +131,7 @@ fn run(app: &App, cmd: Cmd) -> anyhow::Result<i32> {
         Cmd::Secrets(Secrets::List) => deploy::secrets_list(app)?,
         Cmd::Destroy { yes } => deploy::destroy(app, yes)?,
         Cmd::DestroyData { yes } => deploy::destroy_data(app, yes)?,
-        Cmd::Doctor | Cmd::New { .. } | Cmd::Update => unreachable!(),
+        Cmd::Doctor | Cmd::New { .. } | Cmd::Update | Cmd::InstallSkill => unreachable!(),
     }
     Ok(0)
 }

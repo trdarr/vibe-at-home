@@ -25,6 +25,10 @@ pub const OWNER_KEY: &str = "user.vibe.repo";
 pub const CONFIG_FILE: &str = "vibe-at-home.toml";
 /// The platform's folder in an app repo, replaced by `vibe-at-home update`.
 pub const PLATFORM_DIR: &str = ".vibe-at-home";
+/// The links that make .vibe-at-home/ the repo's vibe-at-home skill, for
+/// Codex (.agents/skills) and Claude (.claude/skills). Platform files, like
+/// .vibe-at-home/: `update` writes them.
+pub const SKILL_LINKS: &[&str] = &[".agents/skills/vibe-at-home", ".claude/skills/vibe-at-home"];
 /// Where it was before the rename.
 pub const OLD_PLATFORM_DIR: &str = ".vibe";
 
@@ -36,6 +40,38 @@ pub struct Config {
     /// Size of the /data volume.
     #[serde(default = "default_data_size")]
     pub data_size: String,
+    /// How to build and run an app that isn't shaped like the template
+    /// (app/ + deploy/setup.sh). Without it, the template's shape.
+    pub deploy: Option<Deploy>,
+}
+
+/// `[deploy]` in vibe-at-home.toml: any stack, described by a few commands.
+/// The CLI turns it into the same deploy/setup.sh + app.service a template
+/// app has, so the container side doesn't know the difference.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Deploy {
+    /// The folder copied to /srv/app, relative to the repo root.
+    #[serde(default = "default_source")]
+    pub source: String,
+    /// Debian packages to install before building.
+    #[serde(default)]
+    pub packages: Vec<String>,
+    /// Shell commands run as root in /srv/app on every deploy, after the
+    /// code is copied (install dependencies, build).
+    #[serde(default)]
+    pub build: Option<String>,
+    /// The command that runs the app, as user `app` in /srv/app, with PORT
+    /// (8080) and DATA_DIR (/data) set and the secrets in the environment.
+    pub start: String,
+    /// A path that answers 2xx once the app is up, checked inside the
+    /// container. Without it, any HTTP answer on port 8080 will do.
+    #[serde(default)]
+    pub health: Option<String>,
+}
+
+fn default_source() -> String {
+    ".".into()
 }
 
 fn default_data_size() -> String {
@@ -80,6 +116,12 @@ impl App {
             .unwrap_or_else(|_| self.root.display().to_string())
     }
 
+    /// Shaped like the template (app/, deploy/setup.sh, .vibe-at-home/),
+    /// rather than described by [deploy].
+    pub fn is_template(&self) -> bool {
+        self.config.deploy.is_none()
+    }
+
     /// Check the name before it reaches Incus.
     pub fn check_name(&self) -> Result<()> {
         if let Some(problem) = name_problem(&self.config.name) {
@@ -91,7 +133,26 @@ impl App {
 
 pub fn load(root: &Path) -> Result<Config> {
     let path = root.join(CONFIG_FILE);
-    toml::from_str(&std::fs::read_to_string(&path)?).with_context(|| format!("can't read {}", path.display()))
+    let config: Config =
+        toml::from_str(&std::fs::read_to_string(&path)?).with_context(|| format!("can't read {}", path.display()))?;
+    if let Some(d) = &config.deploy {
+        if let Some(p) = d.packages.iter().find(|p| {
+            p.is_empty() || !p.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "+-.".contains(c))
+        }) {
+            bail!("'{p}' isn't a Debian package name ([deploy] packages in {CONFIG_FILE})");
+        }
+        if d.start.trim().is_empty() {
+            bail!("[deploy] start in {CONFIG_FILE} is empty");
+        }
+        if d.health.as_deref().is_some_and(|h| !h.starts_with('/')) {
+            bail!("[deploy] health in {CONFIG_FILE} must be a path starting with /");
+        }
+        let source = Path::new(&d.source);
+        if source.is_absolute() || source.components().any(|c| c == std::path::Component::ParentDir) {
+            bail!("[deploy] source in {CONFIG_FILE} must be a folder inside the repo");
+        }
+    }
+    Ok(config)
 }
 
 pub fn url(name: &str) -> String {
