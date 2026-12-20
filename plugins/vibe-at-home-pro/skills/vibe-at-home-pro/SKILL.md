@@ -140,12 +140,23 @@ technical with him). Otherwise build it, then deploy it as above.
 - Platform bugs and gaps go to `trdarr/vibe-at-home` (issues), or get fixed
   there: its `AGENTS.md` says how.
 
+## Login-optional
+
+An app whose visitors mostly don't log in (shared links, a public page with
+an admin part): the router passes signed-in users on with `X-Vibe-*` and
+everyone else without (platform.md, "Login-optional apps", says what the
+app must do). Turn it on in the homelab repo
+(`~/Development/trdarr/homelab`): add `<app>.vibe.iiad.cc` to the
+`@optional host` line in `apps/vibe-router/Caddyfile`, then `just
+vibe-router-reload` (pushes what tofu would; Thomas commits). Check:
+`curl https://<app>.vibe.iiad.cc/api/me` answers `null`, not the router's
+401. A non-template app reads the same headers itself, and links to
+`https://auth.vibe.iiad.cc/oauth2/start?rd=<url>` to sign in.
+
 ## Not here yet
 
 These are planned (homelab repo, docs/roadmap.md, "Plan: vibe at home"):
 - **Who gets in** (step 6): guest groups `vibe-<app>` in Pocket ID. Until
   then, Thomas adds guests by hand in Pocket ID (the group, and the group
   on the `vibe` client).
-- **Login-optional apps** (step 4): every page needs a login except
-  `/public/*`.
 - **Publishing to the internet** (step 5): every app is home-only.
