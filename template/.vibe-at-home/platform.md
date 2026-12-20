@@ -1,8 +1,9 @@
 # The vibe at home platform
 
 You're building a web app for a household and deploying it on the homelab's
-**vibe at home** platform. This file is the platform's part of your instructions; the
-repo's `AGENTS.md` has notes about this particular app.
+**vibe at home** platform. This file is the platform's part of your
+instructions, and the reference of the `vibe-at-home` skill (`SKILL.md`,
+next to it); the repo's `AGENTS.md` has notes about this particular app.
 
 ## Who you're working with
 
@@ -49,7 +50,8 @@ cd <name>
 ```
 
 `vibe-at-home new` fills the empty repo with the template and sets the name
-in `vibe-at-home.toml`. Then:
+in `vibe-at-home.toml`. From here on, work in the new folder: its own copy
+of these instructions is in `.vibe-at-home/`. Then:
 - put their age public key in `.sops.yaml` (`vibe-at-home doctor` shows how);
 - replace `README.md` with a few lines about this app;
 - commit everything ("Start from the vibe at home template") and
@@ -85,6 +87,7 @@ in `vibe-at-home.toml`. Then:
 | Path | What | Whose |
 |---|---|---|
 | `.vibe-at-home/` | the platform: these instructions, and `REVISION` (the platform commit they came from) | the platform's: never edit, `vibe-at-home update` replaces it |
+| `.agents/skills/vibe-at-home`, `.claude/skills/vibe-at-home` | links to `.vibe-at-home/`, which make it the `vibe-at-home` skill for Codex and Claude | the platform's: `vibe-at-home update` writes them |
 | `vibe-at-home.toml` | the app's name and `/data` size | the app's |
 | `AGENTS.md` | notes about this app for the next session | the app's: keep it current |
 | `justfile` | the app's own recipes (`dev`, `check`) | the app's |
