@@ -1,18 +1,16 @@
 class VibeAtHome < Formula
   desc "Deploy vibe-coded apps to the homelab"
   homepage "https://vibe.iiad.cc"
-  version "0.1.0"
-  if OS.mac?
-    if Hardware::CPU.arm?
-      url "https://github.com/trdarr/vibe-at-home/releases/download/v0.1.0/vibe-at-home-aarch64-apple-darwin.tar.xz"
-      sha256 "d9c5d7fdc8585dd90d4c80ea73d812db001dab5dd9c22c736f3a02e85cb0e63d"
-    end
+  version "0.2.0"
+  if OS.mac? && Hardware::CPU.arm?
+    url "https://github.com/trdarr/vibe-at-home/releases/download/v0.2.0/vibe-at-home-aarch64-apple-darwin.tar.xz"
+    sha256 "c05511d886f208c02ccf3dd77dca61ffdeed1b1a81a2c47ff148083cd17d8e30"
   end
   license "CC0-1.0"
 
   BINARY_ALIASES = {
-    "aarch64-apple-darwin": {}
-  }
+    "aarch64-apple-darwin": {},
+  }.freeze
 
   def target_triple
     cpu = Hardware::CPU.arm? ? "aarch64" : "x86_64"
