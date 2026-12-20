@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { api, signOutUrl } from "@/lib/api";
+import { api, signInUrl, signOutUrl } from "@/lib/api";
 
 type User = { id: string; username: string; email: string; groups: string[] };
 
@@ -26,7 +26,7 @@ export function App() {
       <div className="mt-4 flex gap-2">
         <Button onClick={() => location.reload()}>Visit again</Button>
         <Button variant="outline" asChild>
-          <a href={signOutUrl}>Log out</a>
+          {user ? <a href={signOutUrl}>Log out</a> : <a href={signInUrl()}>Sign in</a>}
         </Button>
       </div>
     </main>

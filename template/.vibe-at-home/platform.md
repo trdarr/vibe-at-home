@@ -236,12 +236,37 @@ and is allowed to use the app, then passes them on in headers:
   requests have no user. Ask before putting anything private under
   `/public/`.
 - **The frontend:** call the API with `api()` from `src/lib/api.ts`. When the
-  login expires, the API answers 401, and `api()` reloads the page, which
-  sends the browser through the login again. Log out: link to `signOutUrl`.
+  login expires, the API answers 401, and `api()` sends the browser through
+  the login and back. Log out: link to `signOutUrl`.
 - **Scripts and other apps** calling the API need a token from Pocket ID
   (not set up yet: ask Thomas if the app needs it).
 - **A surprise** (hiding something from someone in the household): check
   `X-Vibe-User` in the app, e.g. only `catriona` sees the gift list.
+
+### Login-optional apps
+
+Some apps are for anyone, with a few things only for us: a recipe app where
+anyone with the link can read a recipe, but only the household can add or
+edit them. Such an app can be **login-optional**: the router still passes
+on whoever is signed in, but lets everyone else through too, without the
+`X-Vibe-*` headers. Then the app decides what an anonymous visitor may do,
+so every route has to.
+
+- **Thomas turns it on** in the router; ask him, and say why. Until he has,
+  every page needs a login as usual. The app can't turn it on itself.
+- **Server:** routes anyone may call go in the `anonymous` list in
+  `app/server/index.ts`; they use `currentUser(c)`, which is `null` for an
+  anonymous visitor. Every other `/api` route still answers 401 without a
+  user, so forgetting a route makes it private, not public. For what only
+  some may do, check `user.groups.includes("household")`.
+- **Frontend:** `/api/me` returns `null` for an anonymous visitor. Show a
+  "Sign in" link (`signInUrl()` from `src/lib/api.ts`) where it matters;
+  `api()` sends the browser to the login on a 401, so call private routes
+  only when someone is signed in.
+- Someone signed in to Pocket ID but not allowed into this app (not in
+  `household` or `vibe-<app>`) is anonymous here, not refused.
+- Pages are served to anyone, so keep private data out of the built
+  frontend: it comes from the API, which checks.
 
 ## Secrets
 

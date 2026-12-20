@@ -33,12 +33,23 @@ app.openapi(health, (c) => c.json({ ok: true }, 200));
 // Every other /api route needs a user (the router makes sure there is one).
 // The router lets these two through without a login: they hold no data.
 const noLogin = ["/api/health", "/api/openapi.json"];
+// Routes anyone may call in a login-optional app (platform.md, "Login-optional
+// apps"); a trailing * matches a prefix. They get c.get("user") only when
+// someone is signed in: use currentUser(c), which can be null. In a
+// login-required app the router lets nobody anonymous through, so this list
+// changes nothing there.
+const anonymous = ["/api/me"];
+const isAnonymous = (path: string) =>
+  anonymous.some((p) => (p.endsWith("*") ? path.startsWith(p.slice(0, -1)) : path === p));
 app.use("/api/*", async (c, next) => {
   if (noLogin.includes(c.req.path)) return next();
   const user = currentUser(c);
-  if (!user) return c.json({ error: "not logged in" }, 401);
-  rememberUser(user);
-  c.set("user", user);
+  if (user) {
+    rememberUser(user);
+    c.set("user", user);
+  } else if (!isAnonymous(c.req.path)) {
+    return c.json({ error: "not logged in" }, 401);
+  }
   return next();
 });
 
@@ -56,10 +67,13 @@ const me = createRoute({
   path: "/api/me",
   summary: "Who is logged in",
   responses: {
-    200: { description: "The current user", content: { "application/json": { schema: UserSchema } } },
+    200: {
+      description: "The current user; null when nobody is (login-optional apps only)",
+      content: { "application/json": { schema: UserSchema.nullable() } },
+    },
   },
 });
-app.openapi(me, (c) => c.json(c.get("user"), 200));
+app.openapi(me, (c) => c.json(currentUser(c), 200));
 
 // Example: a counter kept in SQLite under DATA_DIR, so it survives deploys,
 // per person.

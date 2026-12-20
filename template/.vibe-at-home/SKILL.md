@@ -40,7 +40,8 @@ deploy.
 
 - Read, print or commit a secret value (platform.md, "Secrets").
 - Write login code: the platform logs people in (platform.md, "Users and
-  logins").
+  logins"). An app anyone may use without logging in (with a few parts only
+  for the household) is "login-optional": ask Thomas to turn it on.
 - Weaken the package rules, the network fence or the login, or run packages
   straight from the internet (`npx`, `pnpm dlx`, `curl … | sh`).
 - Destroy a container or `/data`, or rewrite git history, without asking.
