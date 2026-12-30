@@ -221,7 +221,8 @@ and is allowed to use the app, then passes them on in headers:
 
 - **Write no login code**: no passwords, sign-up forms, sessions, OAuth or
   "pick who you are". The router deletes `X-Vibe-*` headers that browsers
-  send, so the app can trust them.
+  send, so the app can trust them. (Connecting an outside account, such as a
+  smart scale's, is not a login: see "Connecting outside accounts".)
 - `app/server/user.ts` reads them (`currentUser(c)`), and the template keeps a
   `users` table up to date (`rememberUser`), keyed by `X-Vibe-User-Id`.
   Under `just dev` there's no router: a stand-in user is used, `dev`, or
@@ -267,6 +268,44 @@ so every route has to.
   `household` or `vibe-<app>`) is anonymous here, not refused.
 - Pages are served to anyone, so keep private data out of the built
   frontend: it comes from the API, which checks.
+
+### Connecting outside accounts (OAuth)
+
+An app can connect to someone's account at another service (Withings,
+Strava, a calendar) with OAuth. The app stays private: the service sends the
+person's **browser** back to the callback URL, and that browser is at home or
+on Tailscale and already logged in. The service itself doesn't have to reach
+the app.
+
+- **Callback URL:** `https://<app>.vibe.iiad.cc/api/<service>/callback`, a
+  normal route behind the login. Don't put it under `/public/`, and don't
+  make the app login-optional for it.
+- **In the app:** start from a button in the app, with a random, single-use
+  `state` stored with the user's `X-Vibe-User-Id`. In the callback, check
+  that `state` belongs to the current user, exchange the code on the server
+  straight away (some codes last only 30 seconds), then redirect to a normal
+  page, so the code doesn't stay in the address bar.
+- **Keys:** the client ID and secret go in `secrets.enc.yaml`. The tokens the
+  service returns go in `/data`, per user, because they change; save the new
+  refresh token each time. Never log or return them.
+- **Getting new data:** ask the service on a schedule. Webhooks (the service
+  calling the app) don't work, because the app isn't public.
+- **If the service refuses the callback URL** because its own servers can't
+  reach it, file an issue with the exact error. Don't use a tunnel or
+  another public address.
+
+### Who can see an app's data
+
+- **In the app:** everyone in `household`, unless the app checks. For
+  personal data (health, money), filter every query by `X-Vibe-User-Id`, or
+  refuse everyone but the people it's for, on the server.
+- **Behind the app:** `/data` isn't hidden from the people who run things.
+  Thomas (as the homelab's admin) and anyone whose Mac can deploy to `vibe`
+  can read it, whatever the app allows.
+- **Backups:** encrypted before they leave the homelab, on the NAS and with
+  a cloud storage provider in France, which can't read them. Only Thomas can
+  open them. Deleted data stays in snapshots for up to two weeks and in
+  backups for up to a year.
 
 ## Secrets
 
